@@ -1,0 +1,10 @@
+{
+  "account": "123456789012",
+  "region": "eu-west-1",
+  "enable_waf": true,
+  "foundation_only": false,
+  "web_image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "worker_image_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "migration_key": "migrations/runner.zip",
+  "migration_object_version": "example-version"
+}
