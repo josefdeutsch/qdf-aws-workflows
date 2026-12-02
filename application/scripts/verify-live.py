@@ -133,10 +133,24 @@ def safe_json(response, path):
     return payload
 
 
-def post(context, path, body):
-    response = context.request.post(ORIGIN + path, data=body, headers={"Origin": ORIGIN},
-                                    max_redirects=0, timeout=55_000)
-    return response.status, safe_json(response, path)
+def post(page, path, body):
+    # Use the signed-in browser's network path and keep session headers out of
+    # APIRequestContext errors, which can include a copy of the Cookie header.
+    status, payload = page.evaluate(
+        """async ({path, body}) => {
+            const response = await fetch(path, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(body),
+                redirect: 'manual',
+                signal: AbortSignal.timeout(55000),
+            });
+            return [response.status, await response.json().catch(() => null)];
+        }""",
+        {"path": path, "body": body},
+    )
+    require(isinstance(payload, dict), f"{path} returned an invalid object (HTTP {status}).")
+    return status, payload
 
 
 def is_post(response, path):
@@ -165,7 +179,8 @@ def authenticated_checks(users, expected_starting_stock, executable):
             page_a = a.new_page()
             stage = "sign in both synthetic accounts"
             login(page_a, users[0])
-            login(b.new_page(), users[1])
+            page_b = b.new_page()
+            login(page_b, users[1])
 
             stage = "create draft from chat in the browser"
             page_a.get_by_role("textbox", name="Message the storefront", exact=True).fill(CHAT_MESSAGE)
@@ -182,8 +197,8 @@ def authenticated_checks(users, expected_starting_stock, executable):
             print("PASS Browser chat returned the expected draft and displayed explicit confirmation.")
 
             stage = "check cross-account draft isolation"
-            forbidden, foreign = post(b, CONFIRM, {"draftId": draft_id})
-            missing, absent = post(b, CONFIRM, {"draftId": str(uuid4())})
+            forbidden, foreign = post(page_b, CONFIRM, {"draftId": draft_id})
+            missing, absent = post(page_b, CONFIRM, {"draftId": str(uuid4())})
             require(forbidden == missing == 404 and foreign.get("error") == absent.get("error"),
                     "Another account can distinguish or access an owned order draft.")
             print("PASS Cross-account and missing draft confirmations are indistinguishable.")
@@ -209,7 +224,7 @@ def authenticated_checks(users, expected_starting_stock, executable):
             print(f"PASS Browser confirmation returned order {identifier} and {left} remaining in stock.")
 
             stage = "replay the same confirmation"
-            code, replay = post(a, CONFIRM, {"draftId": draft_id})
+            code, replay = post(page_a, CONFIRM, {"draftId": draft_id})
             duplicate, duplicate_id = order_id(replay, "order")
             require(code == 200 and duplicate_id == identifier and duplicate.get("stockRemaining") == left,
                     "Duplicate confirmation did not return the original order and stock count.")
@@ -219,7 +234,6 @@ def authenticated_checks(users, expected_starting_stock, executable):
             order_path = f"/storefront?order={identifier}"
             page_a.goto(ORIGIN + order_path, wait_until="domcontentloaded")
             page_a.get_by_text(identifier, exact=False).first.wait_for()
-            page_b = b.pages[0]
             for path in (order_path, f"/storefront?order={uuid4()}"):
                 page_b.goto(ORIGIN + path, wait_until="domcontentloaded")
                 page_b.get_by_text("Order could not be found.", exact=True).wait_for()
@@ -228,7 +242,7 @@ def authenticated_checks(users, expected_starting_stock, executable):
             stage = "test out-of-stock request"
             ask = {"messages": [{"role": "user",
                                 "content": f"Draft an order for {left + 1} orange bike lights."}]}
-            status, unavailable = post(a, CHAT, ask)
+            status, unavailable = post(page_a, CHAT, ask)
             require(status == 200 and unavailable.get("draft") is None and
                     isinstance(unavailable.get("answer"), str),
                     f"Out-of-stock request produced a draft or unexpected HTTP {status}.")

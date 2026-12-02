@@ -41,3 +41,19 @@ The `qdf-storefront-application` change set brought `ServerlessWebappMainStack` 
 | Production CloudWatch readback | Pending. The deployment identity and role were denied `logs:FilterLogEvents` on the web Lambda log group. |
 
 The verification harness places one demo order when supplied with two dedicated Cognito test accounts. [Live storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [Verification harness](application/scripts/verify-live.py)
+
+### Live acceptance follow-up on December 2, 2026
+
+The latest published QDF Cloud environment had nonempty bindings for all four `E2E_USER_*` variables. Both dedicated Cognito accounts signed in and opened the live storefront in independent browser contexts. CloudFront health, the anonymous sign-in redirect, and anonymous denial on both storefront POST routes passed. Both accounts received identical HTTP 404 responses for the same nonexistent draft ID.
+
+The browser harness submitted “Order two orange bike lights” and received HTTP 503 before it reached confirmation. A follow-up request reproduced the 503 with the application message “The store assistant is temporarily unavailable.” An oversized quantity request received the same 503. The deployed code returns this message when the Bedrock Converse call throws before a draft is ready. Correlate requests `863aa1f9-f7b4-4e18-ab26-f4d31878fd2a` and `977367c9-22a0-45e3-8345-d5933c7d2cdc` with the web Lambda audit log. No valid draft was submitted to confirmation and no demo order was created by verification. Draft review, confirmation, the saved ID and stock decrement, replay, out-of-stock behavior, and isolation of a real draft or order remain pending.
+
+The CDK deployment role confirmed both CloudFormation stacks still reported `UPDATE_COMPLETE`. The processed main template retained the image digest and migration object version recorded for application revision `978445b2f643c5506b0cbaa16a2429729accbae3`. CloudFormation still showed the migration trigger completion at 03:17:05 UTC. The main template grants the web role both `bedrock:InvokeModel` on GPT OSS 120B and `appsync:EventPublish` on the event API's channel namespaces.
+
+| Pending check | Access or evidence needed |
+| --- | --- |
+| Bedrock Converse diagnosis | The IAM user and CDK deployment role were denied `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/openai.gpt-oss-120b-1:0`. Run the storefront Converse payload with a diagnostic identity allowed that action, or provide the upstream Bedrock exception class and service request ID from the Lambda execution context. The app records the generic `invoke_failed` outcome. |
+| CloudWatch audit readback | Grant `logs:FilterLogEvents` on `/aws/lambda/ServerlessWebappMainStack-NextJsWebApplication2E42-zFQSQJxjwq31` to the verification identity, or provide filtered events for the two request IDs above. Both existing identities were denied. |
+| AppSync delivery | The Cloud proxy returned HTTP 403 to a CONNECT probe for `olornnq4ifd37dobwk655tcvke.appsync-realtime-api.us-east-1.amazonaws.com`. Verify with a browser network path that permits WebSocket access to that endpoint, establish the owner's subscription before confirmation, and match the received event to the saved order ID. Both existing AWS identities were also denied `appsync:GetApi` for this API. |
+
+The browser harness now sends authenticated API probes from the signed-in page, using Chromium's Cloud proxy route. No application deployment was made during this follow-up.
