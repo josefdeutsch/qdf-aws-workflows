@@ -9,3 +9,14 @@ GitHub `main` was at `9a4efa9`. The workspace also held deployment changes for p
 - Verified that CloudFront returned HTTP 200 from `/api/health`, redirected anonymous visitors to the branded sign-in page, served all three brand images, and sent the Cognito flow back to the CloudFront callback.
 
 The latest confirmed production behavior is the QDF task and background job demo. [Live QDF demo](https://dlvuix2knnkqk.cloudfront.net)
+
+## Storefront rollout
+
+| Milestone | Evidence to record |
+| --- | --- |
+| Baseline | GitHub commit, live stack status, public health, and Cognito redirect |
+| Infrastructure | Reviewed main and edge stack diffs, existing artifact pins, and CloudFormation result |
+| Application | Committed source, migration object version, web image digest, and live release |
+| Acceptance | Real model response, explicit order confirmation, persisted order ID and stock, duplicate confirmation, out-of-stock handling, and cross-account isolation |
+
+Target acceptance starts with a signed-in customer asking “Order two orange bike lights.” The customer sees the computed quantity and total, confirms the draft, and then sees the persisted order ID and remaining stock. A repeat confirmation returns the same order ID. Record checks that require production credentials separately from checks completed against local test fixtures.

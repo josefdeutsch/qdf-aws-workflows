@@ -32,3 +32,26 @@ CloudFront routes dynamic requests to the Next.js web Lambda through an IAM-auth
 The latest recorded CloudFormation check in `us-east-1` returned `UPDATE_COMPLETE` for `ServerlessWebappMainStack`. That check verified that Cognito, AppSync, Lambda, Aurora DSQL, and CloudFront resources were present.
 
 The Python CDK repository is at `9a4efa9` with local infrastructure edits. Its full deployment configuration references separately built images and a migration ZIP. The local application checkout is based on upstream starter-kit commit `a5bcb05` and includes QDF branding edits. The current CDK worktree enables email registration and supports optional Google or Facebook identity provider configuration. Source features and dependency versions describe the respective working copies. [QDF release inputs](README.md) · [Deployment configuration](deployment_config.py)
+
+## Target storefront specification
+
+The storefront demonstrates how a signed-in shopper can check stock, ask about shipping or returns, preview an order, explicitly confirm it, and later look up its status. The demonstration uses fictional products, inventory, and store policies. A confirmed order represents a demo record and inventory change.
+
+| Step | Expected behavior |
+|---|---|
+| Ask | The shopper asks about a product, a policy, or an order. The reply uses application records and shows which checks actually ran for that turn. |
+| Review | The shopper requests an order draft and sees the product, quantity, total, and currency. Aurora DSQL stores the draft under the current user without reserving inventory. |
+| Confirm | The shopper selects **Confirm Order** on the draft. The server verifies ownership and checks current inventory. It records the order and adjusts inventory in one transaction. |
+| Follow up | The shopper can ask for the status of an order they own. The UI displays the committed order immediately and can receive a post-commit AppSync update on the shopper's channel. |
+
+Use the local QDF mark and brand fonts. Space Grotesk is the display typeface and DM Sans is the body typeface. Use ink `#111111`, orange `#FF5C00`, warm paper `#FAFAF6`, and rule gray `#C9C9C2`. Keep the progress strip with the current answer. Progress states represent actual completed checks, with confirmation as a separate user action.
+
+### Acceptance
+
+- Signed-out chat and confirmation requests return `401`. The shopper can review and confirm only their own drafts and look up only their own orders.
+- Stock and policy replies reflect their application sources. A drafted quantity and total come from the server. An unavailable or foreign order returns the same result as an unknown order.
+- Creating or reviewing a draft leaves stock intact. Explicit confirmation creates exactly one order and decrements stock once, including under repeated or concurrent requests for the same draft. Competing drafts cannot sell more stock than is available.
+- The displayed order survives refresh and AppSync publication errors. A failed transaction produces no order notification.
+- The storefront reads and works on desktop and mobile, and the existing task workflow remains accessible.
+
+The AWS Retail Agent sample supplies the retail interaction reference. Kingfisher supplies a reference for showing tool stages. [AWS Retail Agent at `40a4cec`](https://github.com/aws-samples/agentsforbedrock-retailagent/tree/40a4cec573a3ecbc369f81083e788aedc2301295) · [Kingfisher at `cebff12`](https://github.com/aws-samples/sample-kingfisher/tree/cebff12ea7c0bf56267473daf604a8d270208caf)

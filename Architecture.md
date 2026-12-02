@@ -26,3 +26,13 @@ The CDK entry point selects the mode from context and defines the stack dependen
 5. EventBridge Scheduler invokes the same worker at midnight UTC on the first day of each month. Its `example` job writes to the worker log. The three regional Lambda log groups have one-week retention.
 
 The Cognito pool, Aurora DSQL cluster, ECR repositories, migration bucket, and Lambda@Edge versions have retention policies. The web Lambda can read the application origin parameter and invoke the worker. The worker can publish events and call Translate and Comprehend for language detection. The application code uses the built-in DSQL administrator with an IAM grant restricted to its cluster. [main_stack.py](main_stack.py) · [edge_stack.py](edge_stack.py) · [artifact_storage.py](artifact_storage.py)
+
+## Proposed storefront
+
+The signed-in QDF app will add a demo storefront alongside tasks. A visitor can enter a natural-language request, see the products and quantities the app found, check stock, and confirm the proposed order. The screen will show server-reported progress for the stock check, confirmation, and order save. Orders are demo records and carry no payment or fulfillment.
+
+The existing Next.js web Lambda will run a bounded, server-side Bedrock `Converse` loop in `us-east-1`. The model can ask for catalog or stock information and propose an order using typed tools. QDF will validate tool inputs, resolve catalog and stock against Aurora DSQL, and derive user identity from the Cognito session. The confirmed action will recheck availability and atomically update inventory and save the user's order, with an idempotency key to handle repeated confirmations. QDF server code will enforce order ownership and any supported status transitions. Product, stock, and order tables keep storefront writes separate from task data.
+
+The web execution role will receive `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/openai.gpt-oss-120b-1:0` for non-streaming inference. It will also receive publish access to the existing AppSync Events API and `EVENT_HTTP_ENDPOINT` for signed server publishing. The browser will use its Cognito session to receive progress on its own `/event-bus/user/<sub>/storefront` channel. The web server publishes committed order progress after the database transaction. The database and signed-in page remain the source of order status if a notification is missed.
+
+The Python CDK foundation, full main, and edge stack boundaries continue to apply. The planned storefront release updates the existing full main stack and reuses the current Cognito pool, Aurora DSQL cluster, AppSync Events API, CloudFront distribution, and background worker. [Implemention.md](Implemention.md)
