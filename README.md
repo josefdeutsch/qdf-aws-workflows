@@ -1,30 +1,40 @@
 # Quick & Dirty Fix
 
-QDF is a serverless AWS demo for building apps where an AI agent prepares an action and the customer decides whether to approve it. The storefront demonstrates that pattern with a demo order.
+QDF demonstrates **shopping in natural language**. A customer tells the storefront agent what they need, asks about availability or store policy, and gets a draft they can review before placing an order. It is an AWS reference app for teams building conversational storefronts around their own catalog, inventory, and business rules.
 
 ## Customer journey
 
-1. **Sign in and open the storefront.** Use your account to start shopping.
-2. **Ask for what you want.** Type **“Order two orange bike lights.”** The assistant checks stock and prepares a draft.
-3. **Review the draft.** Check the item, quantity, and total before you decide.
-4. **Select Confirm Order.** The app rechecks stock, then saves the demo order and updates inventory together.
-5. **See the receipt.** The app shows your order ID and the remaining stock. If you confirm again, you get the same order ID.
+| What the customer does | How the storefront helps |
+| --- | --- |
+| **Sign in and describe what you need.** “Do you have orange bike lights in stock?” | The assistant checks the catalog for current availability and price. The demo has one product, so the assistant helps the shopper decide whether that item and quantity fit their needs. |
+| **Ask a policy question before deciding.** “What’s your return policy?” | The assistant uses the store’s published shipping and returns rules to explain what to expect. |
+| **Ask for an order in your own words.** “Order two orange bike lights.” | The app checks stock and returns a draft with the product, quantity, and total. Inventory stays available while you review. |
+| **Change your mind before confirming.** “Draft a new order for one orange bike light.” | You can ask for a new draft with the revised quantity, choose which draft to confirm, or leave them unconfirmed. |
+| **Save the order.** Select **Confirm Order** on the draft you want. | The app rechecks stock and saves the order and inventory update together. You see the saved order ID and stock remaining. Retrying the same confirmation returns the existing order. |
+| **Look up the saved order.** “What’s the status of this order ID?” | The assistant looks up the record under your signed-in account. |
 
 ```mermaid
 flowchart TD
-    accTitle: Storefront customer journey
-    accDescr: The customer signs in, asks for two orange bike lights, reviews the draft, confirms, and sees the saved order and remaining stock.
-    SignIn["Sign in and open the storefront"] --> Ask["Ask for two orange bike lights"]
+    accTitle: Natural-language storefront customer journey
+    accDescr: The shopper signs in, checks stock and store policy, requests and reviews a draft, then revises it, leaves it unconfirmed, or approves it and receives a saved order ID.
+    SignIn["Sign in and describe what you need"] --> Explore["Ask about the product, stock, price, or store policy"]
+    Explore --> Ask["Request an order in plain language"]
     Ask --> Review["Review the item, quantity, and total"]
-    Review --> Confirm["Select Confirm Order"]
-    Confirm --> Receipt["See the order ID and remaining stock"]
+    Review -->|Change your mind| Revise["Ask for a revised draft"]
+    Revise --> Review
+    Review -->|Walk away| Leave["Leave the draft unconfirmed"]
+    Review -->|Approve| Confirm["Select Confirm Order"]
+    Confirm --> Receipt["See the saved order ID and remaining stock"]
+    Receipt --> Lookup["Look up your order later"]
 ```
+
+The current storefront supports new drafts, confirmed saves, and order lookup. Editing, deleting, or cancelling a saved order would require new tools and server-side rules for ownership, order status, and inventory. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
 
 [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
 
 > **Live storefront status:** Bedrock currently throttles requests because the configured model has a zero quota in `us-east-1`. The live journey stops at the chat step. Demo orders carry no payment or fulfillment.
 
-The app also includes a [personal task list](https://dlvuix2knnkqk.cloudfront.net). You can manage your tasks and request a Japanese translation of a task title. A background worker saves the translated task and updates the browser when the job finishes.
+The [personal task list](https://dlvuix2knnkqk.cloudfront.net) demonstrates creating, editing, and deleting saved records in the same app. You can also request a Japanese translation of a task title. A background worker saves the translated task and updates the browser when the job finishes.
 
 ## Framework components
 
