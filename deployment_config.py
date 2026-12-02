@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+STOREFRONT_MODEL_ID = "openai.gpt-oss-120b-1:0"
+
+
 @dataclass(frozen=True)
 class DeploymentConfig:
     """Describe the target AWS environment and application artifacts.
@@ -28,6 +31,9 @@ class DeploymentConfig:
     foundation_only: bool = False
     web_image_digest: str | None = None
     worker_image_digest: str | None = None
+    google_oauth_secret_name: str | None = None
+    facebook_oauth_secret_name: str | None = None
+    storefront_model_id: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the target and the artifact references for the selected mode."""
@@ -42,6 +48,15 @@ class DeploymentConfig:
         for name in ("enable_waf", "foundation_only"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} must be a JSON boolean")
+        if self.storefront_model_id is not None and self.storefront_model_id != STOREFRONT_MODEL_ID:
+            raise ValueError(f"storefront_model_id must be {STOREFRONT_MODEL_ID}")
+        for name in ("google_oauth_secret_name", "facebook_oauth_secret_name"):
+            secret_name = getattr(self, name)
+            if secret_name is not None and (
+                not isinstance(secret_name, str)
+                or not re.fullmatch(r"[A-Za-z0-9/_+=.@-]{1,512}", secret_name)
+            ):
+                raise ValueError(f"{name} must be an AWS Secrets Manager secret name")
 
         # The first pass exposes the AppSync endpoint needed by the web build.
         if self.foundation_only:

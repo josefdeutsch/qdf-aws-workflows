@@ -20,3 +20,7 @@ The latest confirmed production behavior is the QDF task and background job demo
 | Acceptance | Real model response, explicit order confirmation, persisted order ID and stock, duplicate confirmation, out-of-stock handling, and cross-account isolation |
 
 Target acceptance starts with a signed-in customer asking “Order two orange bike lights.” The customer sees the computed quantity and total, confirms the draft, and then sees the persisted order ID and remaining stock. A repeat confirmation returns the same order ID. Record checks that require production credentials separately from checks completed against local test fixtures.
+
+### Infrastructure deployed on December 2, 2026
+
+The `qdf-storefront-infrastructure` CloudFormation change set updated the web Lambda environment and inline role policy in place, using the existing web and worker image digests and migration version. The role grants `bedrock:InvokeModel` on the selected foundation model and AppSync publishing on the existing events API. The deployed main template matched the reviewed candidate and reported `UPDATE_COMPLETE`. The edge template matched its live baseline and its stack reported `UPDATE_COMPLETE`.

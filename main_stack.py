@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from aws_cdk import CfnOutput, Duration, Environment, RemovalPolicy, Stack, TimeZone
+from aws_cdk import CfnOutput, Duration, Environment, RemovalPolicy, SecretValue, Stack, TimeZone
 from aws_cdk import aws_appsync as appsync
 from aws_cdk import aws_cloudfront as cloudfront
 from aws_cdk import aws_cloudfront_origins as origins
@@ -66,12 +66,12 @@ class MainStack(Stack):
         """
         super().__init__(scope, construct_id, env=env, cross_region_references=True)
 
-        # Retain user accounts through stack deletion and require administrators
-        # to create users. The client starts with local OAuth callback URLs.
+        # Retain self-registered accounts through stack deletion. The client
+        # starts with local OAuth callback URLs.
         user_pool = cognito.UserPool(
             self,
             "ApplicationUsers",
-            self_sign_up_enabled=False,
+            self_sign_up_enabled=True,
             sign_in_aliases=cognito.SignInAliases(email=True, username=False),
             password_policy=cognito.PasswordPolicy(
                 min_length=8,
@@ -82,18 +82,65 @@ class MainStack(Stack):
             feature_plan=cognito.FeaturePlan.ESSENTIALS,
             removal_policy=RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
         )
+        identity_providers = ["COGNITO"]
+        social_providers = []
+        for name, secret_name, scopes, attributes in (
+            (
+                "Google",
+                config.google_oauth_secret_name,
+                "openid email profile",
+                {"email": "email", "email_verified": "email_verified"},
+            ),
+            (
+                "Facebook",
+                config.facebook_oauth_secret_name,
+                "public_profile,email",
+                {"email": "email"},
+            ),
+        ):
+            if secret_name is None:
+                continue
+            provider = cognito.CfnUserPoolIdentityProvider(
+                self,
+                f"{name}IdentityProvider",
+                provider_name=name,
+                provider_type=name,
+                user_pool_id=user_pool.user_pool_id,
+                attribute_mapping=attributes,
+                # CloudFormation resolves these Secrets Manager references.
+                provider_details={
+                    "client_id": SecretValue.secrets_manager(
+                        secret_name, json_field="client_id"
+                    ).unsafe_unwrap(),
+                    "client_secret": SecretValue.secrets_manager(
+                        secret_name, json_field="client_secret"
+                    ).unsafe_unwrap(),
+                    "authorize_scopes": scopes,
+                },
+            )
+            identity_providers.append(name)
+            social_providers.append(provider)
         user_pool_client = user_pool.add_client(
             "WebApplicationClient",
             generate_secret=False,
             prevent_user_existence_errors=True,
             id_token_validity=Duration.days(1),
             auth_flows=cognito.AuthFlow(user_password=True, user_srp=True),
+            supported_identity_providers=(
+                [
+                    cognito.UserPoolClientIdentityProvider.custom(provider)
+                    for provider in identity_providers
+                ]
+                if social_providers and config.foundation_only else None
+            ),
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
                 callback_urls=[LOCAL_WEB_ORIGIN + CALLBACK_PATH],
                 logout_urls=[LOCAL_WEB_ORIGIN + LOGOUT_PATH],
             ),
         )
+        if social_providers and config.foundation_only:
+            user_pool_client.node.add_dependency(*social_providers)
         # Derive a stable Cognito domain prefix from the deployment identity.
         domain_hash = sha256(
             f"{config.account}:{config.region}:{self.stack_name}".encode()
@@ -193,8 +240,7 @@ class MainStack(Stack):
             log_group=self._lambda_logs("MigrationLogs"),
         )
 
-        # Share one worker between web-initiated and scheduled jobs. The
-        # concurrency limit bounds parallel work, and IAM allows event publishing.
+        # Share one worker between web-initiated and scheduled jobs.
         worker = lambda_.DockerImageFunction(
             self,
             "BackgroundWorker",
@@ -206,7 +252,6 @@ class MainStack(Stack):
             architecture=lambda_.Architecture.ARM_64,
             timeout=Duration.minutes(10),
             memory_size=256,
-            reserved_concurrent_executions=1,
             environment={
                 "DSQL_ENDPOINT": cluster.attr_endpoint,
                 "EVENT_HTTP_ENDPOINT": event_http_endpoint,
@@ -250,6 +295,19 @@ class MainStack(Stack):
         )
         origin_parameter.grant_read(web)
         worker.grant_invoke(web)
+        if config.storefront_model_id is not None:
+            web.add_environment("STOREFRONT_MODEL_ID", config.storefront_model_id)
+            web.add_environment("EVENT_HTTP_ENDPOINT", event_http_endpoint)
+            event_api.grant_publish(web)
+            web.add_to_role_policy(
+                iam.PolicyStatement(
+                    actions=["bedrock:InvokeModel"],
+                    resources=[
+                        f"arn:{self.partition}:bedrock:{self.region}::foundation-model/"
+                        f"{config.storefront_model_id}"
+                    ],
+                )
+            )
 
         # All three upstream artifacts connect as the built-in DSQL admin.
         # Restrict this to the application cluster. A DML role for runtime
@@ -371,7 +429,7 @@ class MainStack(Stack):
                 resources=[origin_parameter.parameter_arn]
             ),
         )
-        custom_resources.AwsCustomResource(
+        configure_cognito_client = custom_resources.AwsCustomResource(
             self,
             "SetCognitoCallbackUrls",
             install_latest_aws_sdk=False,
@@ -397,7 +455,7 @@ class MainStack(Stack):
                     "LogoutURLs": [
                         frontend_url + LOGOUT_PATH, LOCAL_WEB_ORIGIN + LOGOUT_PATH
                     ],
-                    "SupportedIdentityProviders": ["COGNITO"],
+                    "SupportedIdentityProviders": identity_providers,
                     "PreventUserExistenceErrors": "ENABLED",
                     "EnableTokenRevocation": True,
                     "TokenValidityUnits": {"IdToken": "minutes"},
@@ -411,6 +469,9 @@ class MainStack(Stack):
                 resources=[user_pool.user_pool_arn]
             ),
         )
+        if social_providers:
+            # Update provider choices alongside the existing public callback URLs.
+            configure_cognito_client.node.add_dependency(*social_providers)
 
         CfnOutput(self, "FrontendUrl", value=frontend_url)
         CfnOutput(self, "CloudFrontDistributionId", value=distribution.distribution_id)
