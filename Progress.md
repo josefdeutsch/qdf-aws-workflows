@@ -79,3 +79,11 @@ CloudFormation removed the two temporary probe resources. Both stacks reported `
 ### Applied Bedrock quota confirmed
 
 An AWS administrator queried quota `L-9DC5F595` in account `797671033954`, Region `us-east-1`. Service Quotas returned an applied value of `0` tokens per minute and `Adjustable: false` for on-demand inference on OpenAI GPT OSS 120B. The zero quota explains the throttling observed under the storefront Lambda role. Continuing with the configured model requires AWS Support to enable nonzero on-demand capacity. Include the Bedrock request IDs from the probe in the support case. [AWS quota increase guidance](https://docs.aws.amazon.com/general/latest/gr/bedrock.html)
+
+### Framework completion and live acceptance status
+
+The storefront framework is implemented and deployed at application revision `978445b2f643c5506b0cbaa16a2429729accbae3`. It includes authenticated chat, server-side draft creation, explicit order review and confirmation, transactional order and inventory updates, confirmation replay protection, account-scoped lookups, and AppSync publishing after commit. A fresh local run passed all 34 web and 78 database unit tests. Live CloudFront health, the sign-in redirect, and anonymous API denial also passed.
+
+The active main stack template matches the verified application deployment. The main stack reports `UPDATE_ROLLBACK_COMPLETE` after the temporary alternate-model probe rolled back, and the edge stack reports `UPDATE_COMPLETE`. The GPT OSS 20B application change set was reviewed and left unexecuted.
+
+Live model-backed acceptance remains pending. The configured GPT OSS 120B model is throttled because the applied quota is zero in `us-east-1`. The live order flow and AppSync delivery for a committed order depend on a successful model response. CloudWatch audit readback also remains pending because the verification identity lacks log read access. This status update changes documentation only.
