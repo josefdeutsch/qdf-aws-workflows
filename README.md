@@ -39,7 +39,7 @@ flowchart TD
 
 The current storefront supports new drafts, confirmed saves, and order lookup. Editing, deleting, or cancelling a saved order would require new tools and server-side rules for ownership, order status, and inventory. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
 
-[Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
+[Sign in to the live demo](https://dlvuix2knnkqk.cloudfront.net/sign-in) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
 
 > **Live storefront status:** Bedrock currently throttles requests because the configured model has a zero quota in `us-east-1`. The live journey stops at the chat step. Demo orders carry no payment or fulfillment.
 
