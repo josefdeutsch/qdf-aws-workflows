@@ -75,3 +75,7 @@ The deployment user and CDK deployment role were denied `servicequotas:GetServic
 All 34 local web unit tests passed. No storefront application revision or order data changed. Live order acceptance, AppSync delivery, and CloudWatch audit readback remain pending.
 
 CloudFormation removed the two temporary probe resources. Both stacks reported `UPDATE_COMPLETE`, and the active main template matched the pre-probe template. The live health, anonymous sign-in redirect, and anonymous API denial checks passed after cleanup. The administrator can remove the temporary `QdfTemporaryBedrockProbeInvoke` IAM policy.
+
+### Applied Bedrock quota confirmed
+
+An AWS administrator queried quota `L-9DC5F595` in account `797671033954`, Region `us-east-1`. Service Quotas returned an applied value of `0` tokens per minute and `Adjustable: false` for on-demand inference on OpenAI GPT OSS 120B. The zero quota explains the throttling observed under the storefront Lambda role. Continuing with the configured model requires AWS Support to enable nonzero on-demand capacity. Include the Bedrock request IDs from the probe in the support case. [AWS quota increase guidance](https://docs.aws.amazon.com/general/latest/gr/bedrock.html)
