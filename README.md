@@ -2,6 +2,8 @@
 
 QDF demonstrates **shopping in natural language**. A customer tells the storefront agent what they need, asks about availability or store policy, and gets a draft they can review before placing an order. It is an AWS reference app for teams building conversational storefronts around their own catalog, inventory, and business rules.
 
+**QDF is the backbone for a future voice agent.** The current demo exercises that backbone through text chat. A future voice interface could turn spoken requests into the same storefront actions and read back the draft or receipt. That interaction would reuse QDF’s customer identity, catalog and policy lookups, order drafts, explicit confirmation, inventory updates, and saved order lookup. Speech input and spoken responses are future work.
+
 ## Customer journey
 
 | What the customer does | How the storefront helps |
@@ -26,6 +28,13 @@ flowchart TD
     Review -->|Approve| Confirm["Select Confirm Order"]
     Confirm --> Receipt["See the saved order ID and remaining stock"]
     Receipt --> Lookup["Look up your order later"]
+
+    classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
+    classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
+    classDef outcome fill:#e6f5ee,stroke:#36775a,color:#143729,stroke-width:1.5px
+    class SignIn,Explore,Ask,Review,Revise interaction
+    class Confirm service
+    class Leave,Receipt,Lookup outcome
 ```
 
 The current storefront supports new drafts, confirmed saves, and order lookup. Editing, deleting, or cancelling a saved order would require new tools and server-side rules for ownership, order status, and inventory. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
@@ -50,7 +59,7 @@ flowchart TD
 
     subgraph Web["AWS Lambda · Next.js and TypeScript"]
         Tasks["Task list"]
-        Agent["Storefront agent<br/>Chat, stock checks, and drafts"]
+        Agent["Storefront agent<br/>Text chat, stock checks, and drafts"]
         Confirm["Order confirmation"]
     end
 
@@ -77,6 +86,13 @@ flowchart TD
     Agent -.->|Shopper reviews and confirms| Confirm
     Confirm -->|Saves order and updates stock together| DB
     Confirm -->|Publishes event after commit| Events
+
+    classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
+    classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
+    classDef outcome fill:#e6f5ee,stroke:#36775a,color:#143729,stroke-width:1.5px
+    class Browser,Cognito,Tasks interaction
+    class CloudFront,Agent,Confirm,Bedrock,Worker,Translate service
+    class DB,Events outcome
 ```
 
 The dashed arrow from the storefront agent to order confirmation represents the shopper’s action. The browser receives the order receipt directly from the confirmation route, while the server publishes the order event after the database commit. [Architecture and stack boundaries](Architecture.md)
