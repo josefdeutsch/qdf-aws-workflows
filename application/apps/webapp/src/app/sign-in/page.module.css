@@ -1,0 +1,213 @@
+@font-face {
+  font-family: 'QDF DM Sans';
+  src: url('./brand/dm-sans-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'QDF Space Grotesk';
+  src: url('./brand/space-grotesk-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+}
+
+.page {
+  --qdf-ink: #111;
+  --qdf-orange: #ff5c00;
+  --qdf-line: #c9c9c2;
+  --qdf-display: 'QDF Space Grotesk', Arial, sans-serif;
+  min-height: 100svh;
+  background: #fafaf6;
+  color: var(--qdf-ink);
+  font-family: 'QDF DM Sans', Arial, sans-serif;
+}
+
+.shell {
+  width: min(100% - clamp(2rem, 8vw, 8.5rem), 83rem);
+  margin-inline: auto;
+}
+
+.header {
+  display: flex;
+  min-height: 5.5rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--qdf-line);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--qdf-display);
+  font-size: 1.17rem;
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 0.98;
+  text-transform: uppercase;
+}
+
+.siteButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-block: 0.6rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.externalArrow {
+  position: relative;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+}
+
+.externalArrow::after {
+  position: absolute;
+  top: 50%;
+  left: -0.075rem;
+  width: 0.66rem;
+  height: 1.5px;
+  background: currentColor;
+  content: '';
+  transform: rotate(-45deg);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(2rem, 4.5vw, 4.75rem);
+  padding-block: clamp(2.35rem, 5vw, 5rem);
+}
+
+.intro {
+  min-width: 0;
+}
+
+.motto {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-family: var(--qdf-display);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.085em;
+  text-transform: uppercase;
+}
+
+.motto::before {
+  width: 1.85rem;
+  height: 0.16rem;
+  background: var(--qdf-orange);
+  content: '';
+}
+
+.headline {
+  margin-block: 1.25rem 1.45rem;
+  font-family: var(--qdf-display);
+  font-size: clamp(2.65rem, 4.7vw, 5rem);
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.description {
+  max-width: 32rem;
+  font-size: clamp(1rem, 1.45vw, 1.25rem);
+  line-height: 1.55;
+}
+
+.signIn {
+  display: inline-flex;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-top: 1.75rem;
+  padding: 0.65rem 1.1rem;
+  border: 1px solid var(--qdf-ink);
+  border-radius: 3px;
+  background: var(--qdf-orange);
+  font-weight: 700;
+}
+
+.signIn:hover {
+  background: #ff7833;
+}
+
+.signIn span {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.page a:focus-visible {
+  outline: 2px solid var(--qdf-ink);
+  outline-offset: 4px;
+}
+
+.landscape {
+  display: block;
+  width: min(100%, 30rem);
+  height: auto;
+  margin-top: clamp(1.8rem, 4vw, 3.5rem);
+  border-bottom: 2px dashed var(--qdf-orange);
+}
+
+.map {
+  overflow: hidden;
+  border: 1px solid var(--qdf-ink);
+  background: white;
+  box-shadow: 0.55rem 0.55rem 0 var(--qdf-orange);
+}
+
+.map img {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* Balance the built-in white margins without shrinking the diagram. */
+  transform: translateY(-4.5%);
+}
+
+@media (max-width: 60rem) {
+  .hero {
+    gap: 2rem;
+  }
+
+  .headline {
+    font-size: clamp(2.65rem, 5vw, 4rem);
+  }
+}
+
+@media (max-width: 48rem) {
+  .header {
+    min-height: 4.5rem;
+  }
+
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.75rem;
+    padding-block: 2.25rem 3rem;
+  }
+
+  .headline {
+    font-size: clamp(2.65rem, 9vw, 4.5rem);
+  }
+
+  .landscape {
+    margin-top: 1.75rem;
+  }
+
+  .map {
+    box-shadow: 0.35rem 0.35rem 0 var(--qdf-orange);
+  }
+}
