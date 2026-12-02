@@ -1,15 +1,75 @@
 # Quick & Dirty Fix
 
-Quick & Dirty Fix (QDF) is a working AWS serverless demo for developers who want to see how sign-in, a database, background jobs, real-time events, and AI tool calling fit together. A single Next.js app offers two workflows: a personal task list and a chat-based demo storefront. Python AWS CDK defines the infrastructure for both.
+**QDF is a reference implementation for building signed-in, serverless web apps on AWS.** It shows how a Next.js application can keep each user's data private, move slow work to a background worker, and use an AI agent to prepare actions that a person reviews before anything is committed. Use it to learn the architecture, demonstrate it end to end, or adapt the same patterns for another workflow.
+
+Two demos share the same sign-in, database, and deployment:
+
+- **Task list.** Manage your own tasks and request a Japanese translation of a task title. A worker saves the translated task and sends a real-time update to the browser.
+- **AI storefront.** Ask about stock or request an order in plain language. The agent prepares a draft for review. When you select **Confirm Order**, the server saves a demo order and updates inventory. The app displays the order ID and stock remaining. Orders are for demonstration purposes and carry no payment or fulfillment.
 
 [Open the live demo](https://dlvuix2knnkqk.cloudfront.net) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
 
-| Workflow | What you can do | What it demonstrates |
-| --- | --- | --- |
-| **Personal tasks** | Create, edit, complete, and delete your own tasks. Request a Japanese translation of a task title and see the translated task when the job finishes. | Cognito sign-in, data scoped to the signed-in user, asynchronous Lambda work, Amazon Translate, and real-time updates through AppSync Events. |
-| **Demo storefront** | Ask for stock or store policies, request an order draft, review the quantity and price, then confirm and see a saved order ID and stock remaining. | Bedrock tool calling, explicit user approval, database transactions, safe retries, and account-scoped order history. |
+> **Live storefront status:** The selected Bedrock model has zero available quota in `us-east-1`. The app is deployed, and live chat and order acceptance are blocked at the model call.
 
-The storefront records demo orders. It does not collect payment or ship products. The deployed storefront is currently blocked at the chat step because the selected Bedrock model has an applied quota of zero in `us-east-1`. See [Verification and deployment status](#verification-and-deployment-status).
+## Framework components
+
+Both workflows run in the same web Lambda. The task list sends translation work to a second Lambda. The storefront keeps the AI chat and order confirmation in separate server routes, so the shopper can review the draft before inventory changes.
+
+```mermaid
+flowchart TD
+    accTitle: Quick and Dirty Fix framework components
+    accDescr: CloudFront routes the browser to the Next.js Lambda. Cognito supplies the user session. Tasks use a translation worker and AppSync, while the storefront uses Bedrock to prepare a draft and saves the order after shopper confirmation.
+    Browser["User browser"]
+    CloudFront["Amazon CloudFront"]
+    Cognito["Amazon Cognito<br/>Sign-in"]
+
+    subgraph Web["AWS Lambda · Next.js and TypeScript"]
+        Tasks["Task list"]
+        Agent["Storefront agent<br/>Chat, stock checks, and drafts"]
+        Confirm["Order confirmation"]
+    end
+
+    Bedrock["Amazon Bedrock<br/>GPT OSS 120B"]
+    DB[("Aurora DSQL<br/>Tasks, drafts, orders, and inventory")]
+    Worker["Background Lambda"]
+    Translate["Amazon Translate"]
+    Events["AWS AppSync Events"]
+
+    Browser -->|HTTPS| CloudFront
+    Browser -->|Signs in| Cognito
+    Cognito -.->|User session| Web
+    CloudFront -->|Signed origin request| Web
+
+    Tasks -->|Reads and saves tasks| DB
+    Tasks -->|Queues translation| Worker
+    Worker --> Translate
+    Worker -->|Saves translated task| DB
+    Worker -->|Publishes job completion| Events
+    Events -->|Refreshes task list| Browser
+
+    Agent <-->|Interprets chat and selects tools| Bedrock
+    Agent -->|Checks stock and saves draft| DB
+    Agent -.->|Shopper reviews and confirms| Confirm
+    Confirm -->|Saves order and updates stock together| DB
+    Confirm -->|Publishes event after commit| Events
+```
+
+The dashed arrow from the storefront agent to order confirmation represents the shopper’s action. The browser receives the order receipt directly from the confirmation route, while the server publishes the order event after the database commit. [Architecture and stack boundaries](Architecture.md)
+
+## Tech stack
+
+| Layer | Technology | Role in QDF |
+| --- | --- | --- |
+| Web app | Next.js, React, TypeScript, Node.js 24 | Render both demos and run authenticated server routes and actions. |
+| Hosting and edge | AWS Lambda, Lambda Web Adapter, Amazon CloudFront, Lambda@Edge | Run the web app, serve it over HTTPS, and sign requests to the Lambda origin. The edge stack supports optional AWS WAF. |
+| Identity | Amazon Cognito, AWS Amplify | Handle managed sign-in and make the user session available to the web app. |
+| AI agent | Amazon Bedrock Runtime Converse, OpenAI GPT OSS 120B | Interpret chat and request structured calls to storefront tools. The application owns the tools, authorization, and order writes. |
+| Data | Amazon Aurora DSQL, Drizzle ORM | Store tasks, drafts, orders, and inventory. Commit orders and stock changes together. |
+| Jobs and events | AWS Lambda, Amazon Translate, Amazon EventBridge Scheduler, AWS AppSync Events | Run translation and scheduled jobs, and publish updates after actions complete. |
+| Infrastructure and artifacts | Python AWS CDK, AWS CloudFormation, Amazon ECR, versioned Amazon S3 | Define the stacks and deploy pinned Lambda images and a versioned database migration package. |
+| Development and testing | pnpm, Vitest, Playwright, Docker Buildx | Install the workspace, run unit and browser checks, and build ARM64 Lambda images. |
+
+[Bedrock agent source](application/apps/webapp/src/lib/storefront/chat.ts) · [Order confirmation route](application/apps/webapp/src/app/api/storefront/confirm/route.ts)
 
 ## How a storefront order works
 
@@ -28,37 +88,6 @@ flowchart TD
 ```
 
 Confirmation uses the signed-in customer’s identity. The database transaction updates stock and saves the order together. If the stock has changed, confirmation checks the latest availability. Repeating a successful confirmation returns the existing order and avoids a second stock deduction. The saved order is the source of truth for the receipt. [Storefront specification](Agent.md)
-
-## AWS architecture
-
-```mermaid
-flowchart TD
-    accTitle: QDF serverless application architecture
-    accDescr: CloudFront routes requests to the web Lambda, which uses Cognito sessions, Aurora DSQL, Bedrock, and a background worker. AppSync sends job updates to the browser.
-    Browser["Browser"]
-    CloudFront["Amazon CloudFront"]
-    Cognito["Amazon Cognito<br/>Managed sign-in"]
-    Web["AWS Lambda<br/>Next.js web app"]
-    Database["Aurora DSQL<br/>Tasks, drafts, orders, stock"]
-    Bedrock["Amazon Bedrock<br/>Converse and tool calling"]
-    Worker["AWS Lambda<br/>Background worker"]
-    Translate["Amazon Translate"]
-    Events["AWS AppSync Events"]
-
-    Browser -->|HTTPS| CloudFront
-    Browser -->|Sign in| Cognito
-    CloudFront -->|Signed origin request| Web
-    Web -->|Read and write| Database
-    Web -->|Interpret chat| Bedrock
-    Web -->|Queue translation| Worker
-    Worker --> Translate
-    Worker -->|Save translated task| Database
-    Worker -->|Publish job completion| Events
-    Events -->|Refresh task list| Browser
-    Web -->|Publish confirmed order| Events
-```
-
-CloudFront fronts the IAM-authenticated web Lambda function URL. Lambda@Edge supplies the request-body hash used for signing, and the edge stack can attach an AWS WAF web ACL. The web and worker functions access Aurora DSQL using IAM authentication. A separate migration Lambda applies the versioned schema package, and EventBridge Scheduler demonstrates scheduled invocation of the background worker. [Architecture and stack boundaries](Architecture.md)
 
 ## Run locally
 
