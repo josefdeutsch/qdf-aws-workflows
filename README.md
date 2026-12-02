@@ -1,15 +1,30 @@
 # Quick & Dirty Fix
 
-**QDF is a reference implementation for building signed-in, serverless web apps on AWS.** It shows how a Next.js application can keep each user's data private, move slow work to a background worker, and use an AI agent to prepare actions that a person reviews before anything is committed. Use it to learn the architecture, demonstrate it end to end, or adapt the same patterns for another workflow.
+QDF is a serverless AWS demo for building apps where an AI agent prepares an action and the customer decides whether to approve it. The storefront demonstrates that pattern with a demo order.
 
-Two demos share the same sign-in, database, and deployment:
+## Customer journey
 
-- **Task list.** Manage your own tasks and request a Japanese translation of a task title. A worker saves the translated task and sends a real-time update to the browser.
-- **AI storefront.** Ask about stock or request an order in plain language. The agent prepares a draft for review. When you select **Confirm Order**, the server saves a demo order and updates inventory. The app displays the order ID and stock remaining. Orders are for demonstration purposes and carry no payment or fulfillment.
+1. **Sign in and open the storefront.** Use your account to start shopping.
+2. **Ask for what you want.** Type **“Order two orange bike lights.”** The assistant checks stock and prepares a draft.
+3. **Review the draft.** Check the item, quantity, and total before you decide.
+4. **Select Confirm Order.** The app rechecks stock, then saves the demo order and updates inventory together.
+5. **See the receipt.** The app shows your order ID and the remaining stock. If you confirm again, you get the same order ID.
 
-[Open the live demo](https://dlvuix2knnkqk.cloudfront.net) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
+```mermaid
+flowchart TD
+    accTitle: Storefront customer journey
+    accDescr: The customer signs in, asks for two orange bike lights, reviews the draft, confirms, and sees the saved order and remaining stock.
+    SignIn["Sign in and open the storefront"] --> Ask["Ask for two orange bike lights"]
+    Ask --> Review["Review the item, quantity, and total"]
+    Review --> Confirm["Select Confirm Order"]
+    Confirm --> Receipt["See the order ID and remaining stock"]
+```
 
-> **Live storefront status:** The selected Bedrock model has zero available quota in `us-east-1`. The app is deployed, and live chat and order acceptance are blocked at the model call.
+[Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
+
+> **Live storefront status:** Bedrock currently throttles requests because the configured model has a zero quota in `us-east-1`. The live journey stops at the chat step. Demo orders carry no payment or fulfillment.
+
+The app also includes a [personal task list](https://dlvuix2knnkqk.cloudfront.net). You can manage your tasks and request a Japanese translation of a task title. A background worker saves the translated task and updates the browser when the job finishes.
 
 ## Framework components
 
@@ -70,24 +85,6 @@ The dashed arrow from the storefront agent to order confirmation represents the 
 | Development and testing | pnpm, Vitest, Playwright, Docker Buildx | Install the workspace, run unit and browser checks, and build ARM64 Lambda images. |
 
 [Bedrock agent source](application/apps/webapp/src/lib/storefront/chat.ts) · [Order confirmation route](application/apps/webapp/src/app/api/storefront/confirm/route.ts)
-
-## How a storefront order works
-
-Try **“Order two orange bike lights.”** Bedrock interprets the request and can ask the server to check stock or create a draft. The server validates tool inputs and looks up the current price and stock in Aurora DSQL. The draft is ready for review without reserving inventory.
-
-```mermaid
-flowchart TD
-    accTitle: Demo order flow
-    accDescr: The shopper requests an order, reviews a draft, and explicitly confirms before the app saves the order and publishes an event.
-    Ask["Ask for two orange bike lights"] --> Draft["Check stock and prepare a draft"]
-    Draft --> Review["Review quantity and price"]
-    Review --> Confirm["Select Confirm Order"]
-    Confirm --> Save["Recheck stock and save in one transaction"]
-    Save --> Receipt["Show order ID and remaining stock"]
-    Save --> Event["Publish order event after commit"]
-```
-
-Confirmation uses the signed-in customer’s identity. The database transaction updates stock and saves the order together. If the stock has changed, confirmation checks the latest availability. Repeating a successful confirmation returns the existing order and avoids a second stock deduction. The saved order is the source of truth for the receipt. [Storefront specification](Agent.md)
 
 ## Run locally
 
