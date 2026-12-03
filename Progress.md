@@ -117,3 +117,15 @@ The final image passed CloudFront health, sign-in redirection, and anonymous API
 The account holder's direct Claude Opus 5 test returned an account-level model availability denial. At the account holder's request, CDK switched the storefront to `amazon.nova-lite-v1:0` in `us-east-1` and scoped the web role's Bedrock invocation permission to that foundation model. The reviewed environment and IAM changes reached `UPDATE_COMPLETE`, and the active template matches the reviewed deployment. The same application revision, pinned artifacts, and edge template were reused. All 113 web and database unit tests passed.
 
 The live health, sign-in redirection, and anonymous API denial checks passed. A signed-in, read-only shipping-policy prompt still returned HTTP 503 (request `3670f6e3-5868-4ead-8717-1e18ab9736af`). No order was placed. The diagnostic identity was denied direct `bedrock:InvokeModel` on `arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0`, so the underlying Nova error remains unverified.
+
+### Bedrock Quickstart walkthrough
+
+We are following the AWS Quickstart one checkpoint at a time in the existing AWS account `797671033954`. The app uses the `bedrock-runtime` endpoint and the Converse API. QDF remains configured for `amazon.nova-lite-v1:0` in `us-east-1`. No model or deployment changes were made for this checkpoint. [AWS Bedrock Quickstart](https://docs.aws.amazon.com/bedrock/latest/userguide/getting-started.html)
+
+| Direct test | Result already observed |
+| --- | --- |
+| GPT OSS 120B in `us-east-1` | `ThrottlingException`. The applied model quota was 0 tokens per minute after payment. |
+| Claude Opus 5 EU profile from `eu-central-1` | `AccessDeniedException`. Bedrock said the model was unavailable for this account. |
+| Nova Lite in `us-east-1` | `ThrottlingException: Too many tokens per day`. The account holder's Service Quotas output showed 0 tokens per day for Nova Lite and 150,000,000 for the region's shared daily quota. |
+
+**Next checkpoint:** Review the Quickstart authentication screen under **Bedrock → API keys → Short-term API keys** in N. Virginia. The Quickstart uses a short-term key for its interactive test. QDF authenticates through its Lambda execution role. Earlier CloudShell tests reached Bedrock through AWS IAM credentials without a Bedrock API key. Keep any generated key private. [AWS Bedrock API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html)
