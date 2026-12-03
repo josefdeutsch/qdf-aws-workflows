@@ -4,7 +4,7 @@ Without a deployment configuration, synthesize the SSM connection test.
 With a configuration, synthesize the foundation or the full application.
 """
 
-from aws_cdk import App, BootstraplessSynthesizer, CfnOutput, Environment, Stack
+from aws_cdk import App, BootstraplessSynthesizer, CfnOutput, Environment, Stack, Tags
 from aws_cdk import aws_ssm as ssm
 from constructs import Construct
 
@@ -65,6 +65,11 @@ def main() -> None:
         if edge is not None:
             # CloudFront consumes the edge function version and optional WAF ARN.
             application_stack.add_stack_dependency(edge)
+
+        for stack in application_stack, edge:
+            if stack is not None:
+                Tags.of(stack).add("Project", "ServerlessWebapp")
+                Tags.of(stack).add("CostStack", stack.stack_name)
 
     app.synth()
 
