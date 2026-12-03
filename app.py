@@ -62,14 +62,20 @@ def main() -> None:
             signing_version=edge.signing_version if edge is not None else None,
             web_acl_arn=edge.web_acl_arn if edge is not None else None,
         )
+        Tags.of(application_stack).add("Project", "ServerlessWebapp")
+        Tags.of(application_stack).add("CostStack", application_stack.stack_name)
+
         if edge is not None:
             # CloudFront consumes the edge function version and optional WAF ARN.
             application_stack.add_stack_dependency(edge)
-
-        for stack in application_stack, edge:
-            if stack is not None:
-                Tags.of(stack).add("Project", "ServerlessWebapp")
-                Tags.of(stack).add("CostStack", stack.stack_name)
+            # Keep the existing stack tag. A new stack-level tag would reach the ACL.
+            Tags.of(edge).add(
+                "CostStack", edge.stack_name, exclude_resource_types=["AWS::WAFv2::WebACL"]
+            )
+            Tags.of(edge).add(
+                "Project", "ServerlessWebapp",
+                include_resource_types=["AWS::IAM::Role", "AWS::Lambda::Function"],
+            )
 
     app.synth()
 
