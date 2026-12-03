@@ -41,7 +41,7 @@ The current storefront supports new drafts, confirmed saves, and order lookup. E
 
 [Sign in to the live demo](https://dlvuix2knnkqk.cloudfront.net/sign-in) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
 
-> **Live storefront status:** Bedrock currently throttles requests because the configured model has a zero quota in `us-east-1`. The live journey stops at the chat step. Demo orders carry no payment or fulfillment.
+> **Live storefront status:** The storefront is configured for Claude Opus 5 through its EU Bedrock inference profile. Live verification still stops at the chat step with HTTP 503. Demo orders carry no payment or fulfillment.
 
 The [personal task list](https://dlvuix2knnkqk.cloudfront.net) demonstrates creating, editing, and deleting saved records in the same app. You can also request a Japanese translation of a task title. A background worker saves the translated task and updates the browser when the job finishes.
 
@@ -63,7 +63,7 @@ flowchart TD
         Confirm["Order confirmation"]
     end
 
-    Bedrock["Amazon Bedrock<br/>GPT OSS 120B"]
+    Bedrock["Amazon Bedrock<br/>Claude Opus 5 EU profile"]
     DB[("Aurora DSQL<br/>Tasks, drafts, orders, and inventory")]
     Worker["Background Lambda"]
     Translate["Amazon Translate"]
@@ -104,7 +104,7 @@ The dashed arrow from the storefront agent to order confirmation represents the 
 | Web app | Next.js, React, TypeScript, Node.js 24 | Render both demos and run authenticated server routes and actions. |
 | Hosting and edge | AWS Lambda, Lambda Web Adapter, Amazon CloudFront, Lambda@Edge | Run the web app, serve it over HTTPS, and sign requests to the Lambda origin. The edge stack supports optional AWS WAF. |
 | Identity | Amazon Cognito, AWS Amplify | Handle managed sign-in and make the user session available to the web app. |
-| AI agent | Amazon Bedrock Runtime Converse, OpenAI GPT OSS 120B | Interpret chat and request structured calls to storefront tools. The application owns the tools, authorization, and order writes. |
+| AI agent | Amazon Bedrock Runtime Converse, Anthropic Claude Opus 5 | Interpret chat and request structured calls to storefront tools. The application owns the tools, authorization, and order writes. |
 | Data | Amazon Aurora DSQL, Drizzle ORM | Store tasks, drafts, orders, and inventory. Commit orders and stock changes together. |
 | Jobs and events | AWS Lambda, Amazon Translate, Amazon EventBridge Scheduler, AWS AppSync Events | Run translation and scheduled jobs, and publish updates after actions complete. |
 | Infrastructure and artifacts | Python AWS CDK, AWS CloudFormation, Amazon ECR, versioned Amazon S3 | Define the stacks and deploy pinned Lambda images and a versioned database migration package. |
@@ -150,7 +150,7 @@ The example configurations are for synthesis. For an actual deployment, copy the
 
 1. **Deploy the foundation.** It creates the Cognito user pool, AppSync Events API, private ECR repositories, and a private versioned S3 bucket. Capture `EventHttpEndpoint`, `WebImageRepositoryUri`, `WorkerImageRepositoryUri`, and `MigrationArtifactBucketName` from the stack outputs.
 2. **Build and publish artifacts.** Build the web and worker as single-platform `linux/arm64` images, and publish them to the designated ECR repositories with unique tags. Build the web image with `NEXT_PUBLIC_EVENT_HTTP_ENDPOINT`, `NEXT_PUBLIC_AWS_REGION`, and `ALLOWED_ORIGIN_HOST` set for the target deployment. Upload the migration ZIP to the S3 bucket. Keep the two image digests and the ZIP key and version ID for the full configuration.
-3. **Review and deploy the full stack.** Use the same account and Region in the foundation and full configurations. Review the synthesized main and edge templates and the CloudFormation change set. For the documented storefront in N. Virginia, set `storefront_model_id` to `openai.gpt-oss-120b-1:0`. Verify model availability and applied quota in the target account before live acceptance. Keep the prior artifact references for rollback.
+3. **Review and deploy the full stack.** Use the same account and Region in the foundation and full configurations. Review the synthesized main and edge templates and the CloudFormation change set. For Claude Opus 5, set `storefront_model_id` to `eu.anthropic.claude-opus-5` and `storefront_bedrock_region` to `eu-central-1`. Keep the application stack Region separate. Verify model access and the applied cross-Region quota before live acceptance. Keep the prior artifact references for rollback.
 4. **Verify the release.** Check stack status, app health, Cognito sign-in, and the authenticated storefront flow. Review audit logs and AppSync delivery if the verification identity and network have access.
 
 Email registration uses Cognito managed login. Optional Google or Facebook sign-in uses `google_oauth_secret_name` or `facebook_oauth_secret_name` referencing Secrets Manager JSON with `client_id` and `client_secret`. Register `https://<CognitoDomain>/oauth2/idpresponse` with the provider. [Deployment and rollback guide](Implemention.md) · [Foundation configuration](foundation.example.json) · [Full configuration](deployment.example.json)
@@ -159,10 +159,10 @@ Email registration uses Cognito managed login. Optional Google or Facebook sign-
 
 | Check | Status |
 | --- | --- |
-| Application | Framework deployed at `978445b`. The active main stack template was verified against that deployment. |
-| Local tests | 112 unit tests passed across the web app and database. |
+| Application | Claude configuration deployed from `3960054`. The active main stack template was verified against that deployment. |
+| Local tests | 113 unit tests passed across the web app and database. |
 | Live access | CloudFront health, anonymous sign-in redirect, storefront API access controls, and sign-in for two dedicated accounts passed. |
-| Live Bedrock and order flow | Bedrock throttled the configured GPT OSS 120B model, with an applied quota of zero in `us-east-1`. Live draft, confirmation, receipt, stock decrement, replay, and real-order isolation checks are pending. |
+| Live Bedrock and order flow | GPT OSS 120B was throttled at zero quota. The deployed Claude Opus 5 configuration still returned HTTP 503 on a read-only chat request. The upstream Claude error and live order flow remain unverified. |
 | Event delivery and audit | A successful order is needed to verify its AppSync event, and the verification environment could not reach the real-time endpoint. CloudWatch audit readback requires log read access. |
 
 The repository’s harness runs read-only public checks when test credentials are absent. With the four `E2E_USER_A_EMAIL`, `E2E_USER_A_PASSWORD`, `E2E_USER_B_EMAIL`, and `E2E_USER_B_PASSWORD` variables set, it uses Playwright and Chromium to exercise the live flow and places one demo order. Use dedicated accounts. If a run fails after confirmation, check whether the order committed before retrying. [Verification harness](application/scripts/verify-live.py) · [Detailed rollout and test evidence](Progress.md)
