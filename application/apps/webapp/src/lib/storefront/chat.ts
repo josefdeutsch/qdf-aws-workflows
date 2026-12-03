@@ -9,7 +9,10 @@ import { z } from 'zod';
 import { orderIdSchema, quantitySchema, skuSchema, StorefrontError, type ChatMessage, type DraftPreview } from './contracts';
 import { createStorefrontDraft, loadStorefrontOrder, loadStorefrontProduct } from './orders';
 
-const client = new BedrockRuntimeClient({ maxAttempts: 2 });
+const client = new BedrockRuntimeClient({
+  region: process.env.STOREFRONT_BEDROCK_REGION,
+  maxAttempts: 2,
+});
 const catalogSku = 'ORANGE-BIKE-LIGHT';
 
 const toolSpecs: Tool[] = [
@@ -173,7 +176,9 @@ export async function runStorefrontChat(userId: string, transcript: ChatMessage[
           system: [{ text: prompt }],
           toolConfig: { tools: toolSpecs },
           inferenceConfig: { maxTokens: 1100 },
-          additionalModelRequestFields: { reasoning_effort: 'low' },
+          ...(process.env.STOREFRONT_MODEL_ID?.startsWith('openai.gpt-oss-') && {
+            additionalModelRequestFields: { reasoning_effort: 'low' },
+          }),
         }),
         { abortSignal },
       );

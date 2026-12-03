@@ -21,7 +21,12 @@ from aws_cdk import triggers
 from constructs import Construct
 
 from artifact_storage import ArtifactStorage
-from deployment_config import DeploymentConfig
+from deployment_config import (
+    CLAUDE_OPUS_5_DESTINATIONS,
+    CLAUDE_OPUS_5_MODEL_ID,
+    CLAUDE_OPUS_5_PROFILE_ID,
+    DeploymentConfig,
+)
 
 
 # These are the channel paths used by the upstream starter kit. Cognito
@@ -299,15 +304,38 @@ class MainStack(Stack):
             web.add_environment("STOREFRONT_MODEL_ID", config.storefront_model_id)
             web.add_environment("EVENT_HTTP_ENDPOINT", event_http_endpoint)
             event_api.grant_publish(web)
-            web.add_to_role_policy(
-                iam.PolicyStatement(
-                    actions=["bedrock:InvokeModel"],
-                    resources=[
-                        f"arn:{self.partition}:bedrock:{self.region}::foundation-model/"
-                        f"{config.storefront_model_id}"
-                    ],
+            if config.storefront_model_id == CLAUDE_OPUS_5_PROFILE_ID:
+                bedrock_region = config.storefront_bedrock_region
+                assert bedrock_region is not None
+                web.add_environment("STOREFRONT_BEDROCK_REGION", bedrock_region)
+                profile_arn = (
+                    f"arn:{self.partition}:bedrock:{bedrock_region}:{self.account}:"
+                    f"inference-profile/{CLAUDE_OPUS_5_PROFILE_ID}"
                 )
-            )
+                web.add_to_role_policy(
+                    iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[profile_arn])
+                )
+                web.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=["bedrock:InvokeModel"],
+                        resources=[
+                            f"arn:{self.partition}:bedrock:{region}::foundation-model/"
+                            f"{CLAUDE_OPUS_5_MODEL_ID}"
+                            for region in CLAUDE_OPUS_5_DESTINATIONS
+                        ],
+                        conditions={"StringEquals": {"bedrock:InferenceProfileArn": profile_arn}},
+                    )
+                )
+            else:
+                web.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=["bedrock:InvokeModel"],
+                        resources=[
+                            f"arn:{self.partition}:bedrock:{self.region}::foundation-model/"
+                            f"{config.storefront_model_id}"
+                        ],
+                    )
+                )
 
         # All three upstream artifacts connect as the built-in DSQL admin.
         # Restrict this to the application cluster. A DML role for runtime

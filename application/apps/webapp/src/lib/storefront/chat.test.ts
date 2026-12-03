@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runStorefrontChat } from './chat';
 
 const mocks = vi.hoisted(() => ({ send: vi.fn(), loadProduct: vi.fn(), createDraft: vi.fn(), loadOrder: vi.fn() }));
@@ -27,6 +27,21 @@ const toolReply = (name: string, input: unknown, id = 'tool-1') => ({
 });
 
 beforeEach(() => vi.resetAllMocks());
+afterEach(() => vi.unstubAllEnvs());
+
+it('sends Claude an explicit output limit without GPT OSS options', async () => {
+  vi.stubEnv('STOREFRONT_MODEL_ID', 'eu.anthropic.claude-opus-5');
+  mocks.send.mockResolvedValueOnce(textReply('Ask about stock or store policy.'));
+
+  await runStorefrontChat(userId, [...transcript], 'request');
+
+  const request = mocks.send.mock.calls[0][0].input;
+  expect(request).toMatchObject({
+    modelId: 'eu.anthropic.claude-opus-5',
+    inferenceConfig: { maxTokens: 1100 },
+  });
+  expect(request).not.toHaveProperty('additionalModelRequestFields');
+});
 
 it('uses the authenticated owner, returns the server draft, and strips reasoning from display', async () => {
   mocks.createDraft.mockResolvedValue(draft);

@@ -7,6 +7,12 @@ from pathlib import Path
 
 
 STOREFRONT_MODEL_ID = "openai.gpt-oss-120b-1:0"
+CLAUDE_OPUS_5_MODEL_ID = "anthropic.claude-opus-5"
+CLAUDE_OPUS_5_PROFILE_ID = f"eu.{CLAUDE_OPUS_5_MODEL_ID}"
+CLAUDE_OPUS_5_REGION = "eu-central-1"
+CLAUDE_OPUS_5_DESTINATIONS = (
+    "eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-3",
+)
 
 
 @dataclass(frozen=True)
@@ -34,6 +40,7 @@ class DeploymentConfig:
     google_oauth_secret_name: str | None = None
     facebook_oauth_secret_name: str | None = None
     storefront_model_id: str | None = None
+    storefront_bedrock_region: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the target and the artifact references for the selected mode."""
@@ -48,8 +55,13 @@ class DeploymentConfig:
         for name in ("enable_waf", "foundation_only"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} must be a JSON boolean")
-        if self.storefront_model_id is not None and self.storefront_model_id != STOREFRONT_MODEL_ID:
-            raise ValueError(f"storefront_model_id must be {STOREFRONT_MODEL_ID}")
+        if self.storefront_model_id not in (None, STOREFRONT_MODEL_ID, CLAUDE_OPUS_5_PROFILE_ID):
+            raise ValueError("storefront_model_id must be a supported Bedrock model or profile")
+        if self.storefront_model_id == CLAUDE_OPUS_5_PROFILE_ID:
+            if self.storefront_bedrock_region != CLAUDE_OPUS_5_REGION:
+                raise ValueError(f"{CLAUDE_OPUS_5_PROFILE_ID} requires {CLAUDE_OPUS_5_REGION}")
+        elif self.storefront_bedrock_region not in (None, self.region):
+            raise ValueError("A separate Bedrock region requires the Claude inference profile")
         for name in ("google_oauth_secret_name", "facebook_oauth_secret_name"):
             secret_name = getattr(self, name)
             if secret_name is not None and (
