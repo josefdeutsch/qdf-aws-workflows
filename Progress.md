@@ -87,3 +87,9 @@ The storefront framework is implemented and deployed at application revision `97
 The active main stack template matches the verified application deployment. The main stack reports `UPDATE_ROLLBACK_COMPLETE` after the temporary alternate-model probe rolled back, and the edge stack reports `UPDATE_COMPLETE`. The GPT OSS 20B application change set was reviewed and left unexecuted.
 
 Live model-backed acceptance remains pending. The configured GPT OSS 120B model is throttled because the applied quota is zero in `us-east-1`. The live order flow and AppSync delivery for a committed order depend on a successful model response. CloudWatch audit readback also remains pending because the verification identity lacks log read access. This status update changes documentation only.
+
+### Live retest after invoice payment on December 3, 2026
+
+After the account holder reported that payment cleared, CloudFront health, the sign-in redirect, and anonymous storefront API denial passed. An authenticated shipping-policy prompt still returned HTTP 503 with “The store assistant is temporarily unavailable” (request `48a2430b-2d12-4684-9d78-dc487bd51730`). The live harness signed in both test accounts and reached the bike-light drafting step, which also returned HTTP 503 (request `bdb0998a-d1d0-4759-9f68-9e45a321e6ec`). No confirmation was submitted and no demo order was created.
+
+The storefront response does not expose the upstream exception. Both available identities were denied direct Bedrock Converse and `servicequotas:GetServiceQuota`, and the CDK deployment role was denied `logs:FilterLogEvents`. The current applied quota and exact upstream exception after payment therefore remain unverified. The main stack reported `UPDATE_ROLLBACK_COMPLETE` and the edge stack reported `UPDATE_COMPLETE`. Live order acceptance and AppSync delivery remain pending.
