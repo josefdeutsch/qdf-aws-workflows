@@ -9,7 +9,7 @@ test('E08: translation event refreshes the page with a translated todo', async (
   const translatedCard = page.locator('[role="article"]', { has: translatedDescription });
   let translationObserved = false;
 
-  await page.goto('/');
+  await page.goto('/tasks');
 
   try {
     await createTodo(page, { title, description: 'Created by E08.' });

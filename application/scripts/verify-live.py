@@ -91,19 +91,20 @@ def public_request(path, body=None):
 def public_checks():
     status, _, text = public_request("/api/health")
     require(status == 200 and text.strip() == b"ok", f"Health endpoint returned unexpected HTTP {status}.")
-    status, headers, _ = public_request("/storefront")
-    login_redirect = urlsplit(urljoin(ORIGIN, headers.get("Location", "")))
-    require(status in (301, 302, 303, 307, 308) and
-            login_redirect.scheme == "https" and login_redirect.hostname == APP_HOST and
-            login_redirect.path == "/sign-in",
-            f"Anonymous storefront page did not redirect to sign-in (HTTP {status}).")
+    for path in ("/", "/storefront", "/tasks"):
+        status, headers, _ = public_request(path)
+        login_redirect = urlsplit(urljoin(ORIGIN, headers.get("Location", "")))
+        require(status in (301, 302, 303, 307, 308) and
+                login_redirect.scheme == "https" and login_redirect.hostname == APP_HOST and
+                login_redirect.path == "/sign-in",
+                f"Anonymous {path} did not redirect to sign-in (HTTP {status}).")
     for path, body in (
         (CHAT, json.dumps({"messages": [{"role": "user", "content": CHAT_MESSAGE}]}).encode()),
         (CONFIRM, json.dumps({"draftId": str(uuid4())}).encode()),
     ):
         status, _, _ = public_request(path, body)
         require(status == 401, f"Anonymous {path} returned HTTP {status}, expected 401.")
-    print("PASS CloudFront health, storefront sign-in redirect, and anonymous API denial.")
+    print("PASS CloudFront health, protected page redirects, and anonymous API denial.")
 
 
 def login(page, user):
@@ -182,7 +183,9 @@ def authenticated_checks(users, expected_starting_stock, executable):
             page_b = b.new_page()
             login(page_b, users[1])
 
-            stage = "create draft from chat in the browser"
+            stage = "open the storefront homepage and create a draft in the browser"
+            page_a.goto(ORIGIN + "/", wait_until="domcontentloaded")
+            require(urlsplit(page_a.url).path == "/", "The storefront was not rendered at the homepage.")
             page_a.get_by_role("textbox", name="Message the storefront", exact=True).fill(CHAT_MESSAGE)
             with page_a.expect_response(lambda response: is_post(response, CHAT), timeout=55_000) as pending:
                 page_a.get_by_role("button", name="Send", exact=True).click()
@@ -231,13 +234,13 @@ def authenticated_checks(users, expected_starting_stock, executable):
             print("PASS Repeated confirmation returned the original order ID and stock count.")
 
             stage = "verify persisted order and cross-account lookup"
-            order_path = f"/storefront?order={identifier}"
-            page_a.goto(ORIGIN + order_path, wait_until="domcontentloaded")
-            page_a.get_by_text(identifier, exact=False).first.wait_for()
-            for path in (order_path, f"/storefront?order={uuid4()}"):
+            for path in (f"/?order={identifier}", f"/storefront?order={identifier}"):
+                page_a.goto(ORIGIN + path, wait_until="domcontentloaded")
+                page_a.get_by_role("region", name="Order receipt").get_by_text(identifier, exact=True).wait_for()
+            for path in (f"/?order={identifier}", f"/storefront?order={uuid4()}"):
                 page_b.goto(ORIGIN + path, wait_until="domcontentloaded")
                 page_b.get_by_text("Order could not be found.", exact=True).wait_for()
-            print("PASS The owner can reload the persisted order. Foreign and unknown order lookups match.")
+            print("PASS The owner can reload the order on both storefront URLs. Foreign and unknown lookups match.")
 
             stage = "test out-of-stock request"
             ask = {"messages": [{"role": "user",

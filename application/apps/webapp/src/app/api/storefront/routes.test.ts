@@ -1,21 +1,39 @@
+import type { tryGetAuthSession } from '@/lib/auth';
+import type { runStorefrontChat } from '@/lib/storefront/chat';
+import type { confirmStorefrontOrder, createStorefrontDraft, mutateStorefrontDraft } from '@/lib/storefront/orders';
+import type { sendEvent } from '@repo/event-utils/send-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as cart } from './cart/route';
 import { POST as chat } from './chat/route';
 import { POST as confirm } from './confirm/route';
 
 const mocks = vi.hoisted(() => ({
-  auth: vi.fn(),
-  runChat: vi.fn(),
-  confirmOrder: vi.fn(),
-  publish: vi.fn(),
+  auth: vi.fn<typeof tryGetAuthSession>(),
+  runChat: vi.fn<typeof runStorefrontChat>(),
+  confirmOrder: vi.fn<typeof confirmStorefrontOrder>(),
+  createDraft: vi.fn<typeof createStorefrontDraft>(),
+  mutateDraft: vi.fn<typeof mutateStorefrontDraft>(),
+  publish: vi.fn<typeof sendEvent>(),
 }));
 vi.mock('@/lib/auth', () => ({ tryGetAuthSession: mocks.auth }));
 vi.mock('@/lib/storefront/chat', () => ({ runStorefrontChat: mocks.runChat }));
-vi.mock('@/lib/storefront/orders', () => ({ confirmStorefrontOrder: mocks.confirmOrder }));
+vi.mock('@/lib/storefront/orders', () => ({
+  confirmStorefrontOrder: mocks.confirmOrder,
+  createStorefrontDraft: mocks.createDraft,
+  mutateStorefrontDraft: mocks.mutateDraft,
+}));
 vi.mock('@repo/event-utils/send-event', () => ({ sendEvent: mocks.publish }));
 
 const appOrigin = 'https://storefront.example';
 const draftId = 'c53cb64f-3b38-465e-9217-e9f70d591fed';
-const order = { id: draftId, product: 'Orange bike light', quantity: 1, totalCents: 2400, currency: 'USD', stockRemaining: 7 };
+const order = {
+  id: draftId,
+  product: 'Orange bike light',
+  quantity: 1,
+  totalCents: 2400,
+  currency: 'USD',
+  stockRemaining: 7,
+};
 const messages = [{ role: 'user', content: 'Do you have orange bike lights?' }];
 
 function request(body: unknown, origin = appOrigin) {
@@ -32,7 +50,11 @@ beforeEach(() => {
   vi.stubEnv('AMPLIFY_APP_ORIGIN', appOrigin);
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  mocks.auth.mockResolvedValue({ userId: 'authenticated-user' });
+  mocks.auth.mockResolvedValue({
+    userId: 'authenticated-user',
+    email: 'shopper@example.com',
+    accessToken: 'test-token',
+  });
 });
 
 afterEach(() => {
@@ -41,20 +63,33 @@ afterEach(() => {
 });
 
 describe('storefront request boundaries', () => {
-  it('requires an authenticated session for both routes', async () => {
+  it('requires an authenticated session for storefront routes', async () => {
     mocks.auth.mockResolvedValue(null);
-    for (const response of [await chat(request({ messages })), await confirm(request({ draftId }))]) {
+    for (const response of [
+      await chat(request({ messages })),
+      await confirm(request({ draftId })),
+      await cart(request({ action: 'add', quantity: 1 })),
+      await cart(request({ action: 'remove', draftId })),
+    ]) {
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ error: expect.any(String), requestId: expect.any(String) });
     }
     expect(mocks.runChat).not.toHaveBeenCalled();
     expect(mocks.confirmOrder).not.toHaveBeenCalled();
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+    expect(mocks.mutateDraft).not.toHaveBeenCalled();
   });
 
   it('uses the canonical application origin instead of the Lambda request URL', async () => {
     expect((await confirm(request({ draftId }, 'https://function-origin.example'))).status).toBe(403);
+    expect((await cart(request({ action: 'remove', draftId }, 'https://function-origin.example'))).status).toBe(403);
     expect(mocks.confirmOrder).not.toHaveBeenCalled();
-    mocks.runChat.mockResolvedValue({ answer: 'There are eight available.', steps: ['Checked stock'] });
+    expect(mocks.mutateDraft).not.toHaveBeenCalled();
+    mocks.runChat.mockResolvedValue({
+      answer: 'There are eight available.',
+      steps: ['Checked stock'],
+      draft: undefined,
+    });
     const response = await chat(request({ messages }));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -77,6 +112,51 @@ describe('storefront request boundaries', () => {
     vi.stubEnv('STOREFRONT_MODEL_ID', '');
     expect((await chat(request({ messages }))).status).toBe(404);
     expect(mocks.auth).not.toHaveBeenCalled();
+  });
+});
+
+describe('storefront cart', () => {
+  it('rejects invalid cart actions and client-supplied catalog, ownership, or price fields', async () => {
+    const invalidActions = [
+      { action: 'add', quantity: 0 },
+      { action: 'add', quantity: '2' },
+      { action: 'add', quantity: 2, sku: 'OTHER-PRODUCT' },
+      { action: 'edit', draftId, quantity: 100 },
+      { action: 'edit', draftId, quantity: 2, totalCents: 1 },
+      { action: 'remove', draftId: 'invalid' },
+      { action: 'remove', draftId, userId: 'foreign-user' },
+      { action: 'confirm', draftId },
+    ];
+    for (const action of invalidActions) expect((await cart(request(action))).status).toBe(400);
+    expect(mocks.createDraft).not.toHaveBeenCalled();
+    expect(mocks.mutateDraft).not.toHaveBeenCalled();
+    expect(mocks.confirmOrder).not.toHaveBeenCalled();
+  });
+
+  it('uses the session owner and returns the saved preview for add and edit, then null for remove', async () => {
+    const sku = 'ORANGE-BIKE-LIGHT';
+    const draft = { id: draftId, product: 'Orange bike light', quantity: 1, totalCents: 2400, currency: 'USD', sku };
+    const replacement = { ...draft, id: '18a25eeb-6380-4bb9-8501-993bcb5a6881', quantity: 2, totalCents: 4800 };
+    const edit = { action: 'edit', draftId, quantity: 2 };
+    const remove = { action: 'remove', draftId: replacement.id };
+    mocks.createDraft.mockResolvedValueOnce(draft);
+    mocks.mutateDraft.mockResolvedValueOnce(replacement).mockResolvedValueOnce(null);
+
+    const added = await cart(request({ action: 'add', quantity: 1 }));
+    const edited = await cart(request(edit));
+    const removed = await cart(request(remove));
+    for (const response of [added, edited, removed]) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(await added.json()).toMatchObject({ draft, requestId: expect.any(String) });
+    expect(await edited.json()).toMatchObject({ draft: replacement, requestId: expect.any(String) });
+    expect(await removed.json()).toMatchObject({ draft: null, requestId: expect.any(String) });
+    expect(mocks.createDraft).toHaveBeenCalledWith('authenticated-user', sku, 1);
+    expect(mocks.mutateDraft).toHaveBeenNthCalledWith(1, 'authenticated-user', edit);
+    expect(mocks.mutateDraft).toHaveBeenNthCalledWith(2, 'authenticated-user', remove);
+    expect(mocks.confirmOrder).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
   });
 });
 

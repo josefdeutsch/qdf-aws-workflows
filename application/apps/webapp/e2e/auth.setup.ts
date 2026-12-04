@@ -34,7 +34,7 @@ async function authenticate(page: Page, user: User) {
   await page.locator(cognito.submitButton).click();
 
   await expect(page.getByRole('link', { name: 'Quick & Dirty Fix', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Pending Tasks \(\d+\)/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign Out', exact: true })).toBeVisible();
 }
 
 test('authenticate as User A', async ({ page }) => {

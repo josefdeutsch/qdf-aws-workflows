@@ -3,7 +3,7 @@ import { createTodo, deleteTodo, todoCard } from '../helpers';
 
 test('E10: User B cannot see a todo created by User A', async ({ browser, loggedInAsUserA: userAPage }) => {
   const title = `e2e-isolation-${Date.now()}`;
-  await userAPage.goto('/');
+  await userAPage.goto('/tasks');
   await createTodo(userAPage, { title, description: 'Created by User A for E10.' });
 
   let userBContext: Awaited<ReturnType<typeof browser.newContext>> | undefined;
@@ -11,7 +11,7 @@ test('E10: User B cannot see a todo created by User A', async ({ browser, logged
   try {
     userBContext = await newIsolatedContext(browser, { storageState: authStatePath('userB') });
     const userBPage = await userBContext.newPage();
-    await userBPage.goto('/');
+    await userBPage.goto('/tasks');
     await expect(userBPage.getByRole('heading', { name: /Pending Tasks \(\d+\)/ })).toBeVisible();
     await expect(todoCard(userBPage, title)).not.toBeVisible();
   } finally {

@@ -20,7 +20,7 @@ export const createTodo = authActionClient.inputSchema(createTodoSchema).action(
 
   const [todo] = await db.insert(todoItems).values({ title, description, userId, status: 'PENDING' }).returning();
 
-  revalidatePath('/');
+  revalidatePath('/tasks');
   return { todo };
 });
 
@@ -34,7 +34,7 @@ export const updateTodo = authActionClient.inputSchema(updateTodoSchema).action(
     .where(and(eq(todoItems.id, id), eq(todoItems.userId, userId)))
     .returning();
 
-  revalidatePath('/');
+  revalidatePath('/tasks');
   return { todo };
 });
 
@@ -44,7 +44,7 @@ export const deleteTodo = authActionClient.inputSchema(deleteTodoSchema).action(
 
   await db.delete(todoItems).where(and(eq(todoItems.id, id), eq(todoItems.userId, userId)));
 
-  revalidatePath('/');
+  revalidatePath('/tasks');
   return { success: true };
 });
 
@@ -60,7 +60,7 @@ export const updateTodoStatus = authActionClient
       .where(and(eq(todoItems.id, id), eq(todoItems.userId, userId)))
       .returning();
 
-    revalidatePath('/');
+    revalidatePath('/tasks');
     return { todo };
   });
 

@@ -4,7 +4,7 @@ import { createTodo, deleteTodo, todoCard } from '../helpers';
 test('E04: Todo lifecycle (create → edit → complete → delete)', async ({ loggedInAsUserA: page }) => {
   const createdTitle = `e2e-crud-${Date.now()}`;
   const updatedTitle = `${createdTitle}-updated`;
-  await page.goto('/');
+  await page.goto('/tasks');
 
   try {
     // E04: create — verify the new card exists and is not yet marked completed.
@@ -23,7 +23,7 @@ test('E04: Todo lifecycle (create → edit → complete → delete)', async ({ l
 
     // E06: toggle status — verify the todo becomes completed via the line-through class.
     // Use click() not check(): check() waits for the checkbox to reach checked=true, but
-    // revalidatePath('/') from the server action re-renders the page before Playwright can
+    // revalidatePath('/tasks') from the server action re-renders the page before Playwright can
     // observe the state, so check() races. The line-through assertion still verifies the
     // transition, and it is count-independent so parallel specs cannot break it.
     await todoCard(page, updatedTitle).getByRole('checkbox').click();

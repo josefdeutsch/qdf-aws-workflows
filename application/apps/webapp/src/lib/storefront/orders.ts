@@ -1,47 +1,94 @@
 import { db } from '@repo/db/client';
 import { storefrontDrafts, storefrontOrders, storefrontProducts } from '@repo/db/schema';
-import { and, eq, gte, sql } from 'drizzle-orm';
-import { orderIdSchema, StorefrontError, type DraftPreview, type StorefrontOrder } from './contracts';
+import { and, desc, eq, gte, notExists, sql } from 'drizzle-orm';
+import {
+  orderIdSchema,
+  StorefrontError,
+  type CartAction,
+  type DraftPreview,
+  type StorefrontOrder,
+  type StorefrontOrderSummary,
+} from './contracts';
 
 const draftFields = {
   id: storefrontDrafts.id,
+  sku: storefrontDrafts.sku,
   product: storefrontDrafts.product,
   quantity: storefrontDrafts.quantity,
   totalCents: storefrontDrafts.totalCents,
   currency: storefrontDrafts.currency,
 };
 
-const orderFields = {
+const orderSummaryFields = {
   id: storefrontOrders.id,
   product: storefrontOrders.product,
   quantity: storefrontOrders.quantity,
   totalCents: storefrontOrders.totalCents,
   currency: storefrontOrders.currency,
+};
+
+const orderFields = {
+  ...orderSummaryFields,
   stockRemaining: storefrontOrders.stockRemaining,
 };
 
-export async function loadStorefrontProduct(sku: string) {
-  const [product] = await db.select().from(storefrontProducts).where(eq(storefrontProducts.sku, sku)).limit(1);
+type StorefrontTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function ownedDraft(userId: string, draftId: string) {
+  return and(eq(storefrontDrafts.id, draftId), eq(storefrontDrafts.userId, userId));
+}
+
+function ownedOrder(userId: string, orderId: string) {
+  return and(eq(storefrontOrders.id, orderId), eq(storefrontOrders.userId, userId));
+}
+
+export async function loadStorefrontProduct(sku: string, database: Pick<typeof db, 'select'> = db) {
+  const [product] = await database.select().from(storefrontProducts).where(eq(storefrontProducts.sku, sku)).limit(1);
   return product ?? null;
+}
+
+async function findStorefrontOrder(database: Pick<typeof db, 'select'>, userId: string, orderId: string) {
+  const [order] = await database.select(orderFields).from(storefrontOrders).where(ownedOrder(userId, orderId)).limit(1);
+  return order ?? null;
 }
 
 export async function loadStorefrontOrder(userId: string, orderId: string): Promise<StorefrontOrder | null> {
   if (!orderIdSchema.safeParse(orderId).success) return null;
-  const [order] = await db
-    .select(orderFields)
-    .from(storefrontOrders)
-    .where(and(eq(storefrontOrders.id, orderId), eq(storefrontOrders.userId, userId)))
-    .limit(1);
-  return order ?? null;
+  return findStorefrontOrder(db, userId, orderId);
 }
 
-export async function createStorefrontDraft(userId: string, sku: string, quantity: number): Promise<DraftPreview> {
-  const product = await loadStorefrontProduct(sku);
+export async function listStorefrontOrders(userId: string): Promise<StorefrontOrderSummary[]> {
+  return db
+    .select(orderSummaryFields)
+    .from(storefrontOrders)
+    .where(eq(storefrontOrders.userId, userId))
+    .orderBy(desc(storefrontOrders.confirmedAt), desc(storefrontOrders.id))
+    .limit(6);
+}
+
+export async function loadStorefrontDraft(userId: string, draftId: string): Promise<DraftPreview | null> {
+  if (!orderIdSchema.safeParse(draftId).success) return null;
+  const receipt = db.select({ id: storefrontOrders.id }).from(storefrontOrders).where(ownedOrder(userId, draftId));
+  const [draft] = await db
+    .select(draftFields)
+    .from(storefrontDrafts)
+    .where(and(ownedDraft(userId, draftId), notExists(receipt)))
+    .limit(1);
+  return draft ?? null;
+}
+
+async function insertStorefrontDraft(
+  database: Pick<typeof db, 'select' | 'insert'>,
+  userId: string,
+  sku: string,
+  quantity: number,
+): Promise<DraftPreview> {
+  const product = await loadStorefrontProduct(sku, database);
   if (!product) throw new StorefrontError(404, 'product_not_found', 'That demo product was not found.');
   if (product.stock < quantity) {
     throw new StorefrontError(409, 'stock_unavailable', 'There is not enough stock to draft that quantity.');
   }
-  const [draft] = await db
+  const [draft] = await database
     .insert(storefrontDrafts)
     .values({
       userId,
@@ -55,6 +102,10 @@ export async function createStorefrontDraft(userId: string, sku: string, quantit
   return draft;
 }
 
+export function createStorefrontDraft(userId: string, sku: string, quantity: number): Promise<DraftPreview> {
+  return insertStorefrontDraft(db, userId, sku, quantity);
+}
+
 const retryableSqlStates = new Set(['40001', '23505']);
 
 function isRetryableOrderConflict(error: unknown) {
@@ -66,26 +117,55 @@ function isRetryableOrderConflict(error: unknown) {
   return false;
 }
 
-export async function confirmStorefrontOrder(
+async function retryStorefrontConflict<T>(operation: () => Promise<T>, conflictMessage: string) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isRetryableOrderConflict(error)) throw error;
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+    }
+  }
+  throw new StorefrontError(409, 'transaction_conflict', conflictMessage);
+}
+
+async function consumeStorefrontDraft(tx: StorefrontTransaction, userId: string, draftId: string) {
+  const filter = ownedDraft(userId, draftId);
+  const [draft] = await tx.select().from(storefrontDrafts).where(filter).limit(1);
+  if (!draft) throw new StorefrontError(404, 'draft_not_found', 'This order draft was not found.');
+
+  // Confirm, edit, and remove all write this row, so competing DSQL transactions retry.
+  const { rowCount } = await tx.delete(storefrontDrafts).where(filter);
+  if (rowCount !== 1) throw new StorefrontError(404, 'draft_not_found', 'This order draft was not found.');
+  return draft;
+}
+
+export function mutateStorefrontDraft(userId: string, action: Exclude<CartAction, { action: 'add' }>) {
+  return retryStorefrontConflict(
+    () =>
+      db.transaction(async (tx) => {
+        if (await findStorefrontOrder(tx, userId, action.draftId)) {
+          throw new StorefrontError(409, 'already_confirmed', 'This order was already confirmed.');
+        }
+        const draft = await consumeStorefrontDraft(tx, userId, action.draftId);
+        // A replacement gets a new ID so confirming a stale preview cannot approve an edit.
+        if (action.action === 'edit') return insertStorefrontDraft(tx, userId, draft.sku, action.quantity);
+        return null;
+      }),
+    'The cart changed while you were editing it. Try again.',
+  );
+}
+
+export function confirmStorefrontOrder(
   userId: string,
   draftId: string,
 ): Promise<{ order: StorefrontOrder; created: boolean }> {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      return await db.transaction(async (tx) => {
-        const [draft] = await tx
-          .select()
-          .from(storefrontDrafts)
-          .where(and(eq(storefrontDrafts.id, draftId), eq(storefrontDrafts.userId, userId)))
-          .limit(1);
-        if (!draft) throw new StorefrontError(404, 'draft_not_found', 'This order draft was not found.');
-
-        const [existing] = await tx
-          .select(orderFields)
-          .from(storefrontOrders)
-          .where(and(eq(storefrontOrders.id, draft.id), eq(storefrontOrders.userId, userId)))
-          .limit(1);
+  return retryStorefrontConflict(
+    () =>
+      db.transaction(async (tx) => {
+        const existing = await findStorefrontOrder(tx, userId, draftId);
         if (existing) return { order: existing, created: false };
+        const draft = await consumeStorefrontDraft(tx, userId, draftId);
 
         const [remaining] = await tx
           .update(storefrontProducts)
@@ -110,11 +190,7 @@ export async function confirmStorefrontOrder(
           })
           .returning(orderFields);
         return { order, created: true };
-      });
-    } catch (error) {
-      if (!isRetryableOrderConflict(error)) throw error;
-      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
-    }
-  }
-  throw new StorefrontError(409, 'transaction_conflict', 'The order could not be confirmed yet. Try again.');
+      }),
+    'The order could not be confirmed yet. Try again.',
+  );
 }

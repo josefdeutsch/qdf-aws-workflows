@@ -1,23 +1,26 @@
 'use client';
 
+import { ArrowUp, MessageCircle } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
-import type { ChatMessage, DraftPreview, StorefrontOrder } from '@/lib/storefront/contracts';
+import type {
+  CartAction,
+  ChatMessage,
+  DraftPreview,
+  StorefrontOrder,
+  StorefrontOrderSummary,
+} from '@/lib/storefront/contracts';
+import StorefrontCart from './StorefrontCart';
 import styles from './storefront.module.css';
 
 type ChatResponse = { answer: string; steps: string[]; draft?: DraftPreview };
-type ConfirmResponse = { order: StorefrontOrder };
-type Turn = {
-  id: string;
-  message: string;
-  response?: ChatResponse;
-  order?: StorefrontOrder;
-  error?: string;
-};
+type Turn = { id: string; message: string; response?: ChatResponse; error?: string };
+type CartOperation = CartAction | { action: 'confirm'; draftId: string };
+type Pending = { action: 'chat'; turnId: string } | { action: CartOperation['action'] };
 
 const example = 'Order two orange bike lights';
 const maxMessageLength = 1000;
 
-async function postStorefront<T>(action: 'chat' | 'confirm', input: object): Promise<T> {
+async function postStorefront<T>(action: 'chat' | 'cart' | 'confirm', input: object): Promise<T> {
   const response = await fetch(`/api/storefront/${action}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -34,67 +37,33 @@ async function postStorefront<T>(action: 'chat' | 'confirm', input: object): Pro
   return body as T;
 }
 
-function price(cents: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
-}
-
-function Receipt({ order }: { order: StorefrontOrder }) {
-  return (
-    <section className={styles.receipt} aria-label="Order receipt">
-      <h2>Order saved</h2>
-      <p>
-        {order.quantity} × {order.product} · {price(order.totalCents, order.currency)}
-      </p>
-      <dl>
-        <dt>Order ID</dt>
-        <dd className={styles.orderId}>{order.id}</dd>
-        <dt>Stock remaining</dt>
-        <dd>{order.stockRemaining}</dd>
-      </dl>
-    </section>
-  );
-}
-
-function Progress({ turn, confirming }: { turn: Turn; confirming: boolean }) {
-  if (!turn.response) return null;
-
-  const steps: { label: string; state: 'done' | 'current' | 'pending' }[] = [
-    { label: 'Request read', state: 'done' },
-    ...turn.response.steps.map((label) => ({ label, state: 'done' as const })),
-  ];
-  if (turn.response?.draft) {
-    steps.push({ label: 'Your confirmation', state: confirming || turn.order ? 'done' : 'current' });
-    steps.push({
-      label: turn.order ? 'Order saved' : 'Save order',
-      state: turn.order ? 'done' : confirming ? 'current' : 'pending',
-    });
-  }
-  return (
-    <ol className={styles.progress} aria-label="Request progress">
-      {steps.map(({ label, state }) => (
-        <li key={label} data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
-          <span className={styles.marker} aria-hidden="true">
-            {state === 'done' ? '✓' : ''}
-          </span>
-          {label}
-          <span className="sr-only">, {state === 'done' ? 'complete' : state}</span>
-        </li>
-      ))}
-    </ol>
-  );
+function saveLocation(draftId: string | null, orderId?: string) {
+  const url = new URL(window.location.href);
+  if (draftId) url.searchParams.set('draft', draftId);
+  else url.searchParams.delete('draft');
+  if (orderId) url.searchParams.set('order', orderId);
+  window.history.replaceState(null, '', url);
 }
 
 export default function StorefrontChat({
+  initialDraft,
   initialOrder,
+  recentOrders,
   unavailableOrder,
 }: {
+  initialDraft: DraftPreview | null;
   initialOrder: StorefrontOrder | null;
+  recentOrders: StorefrontOrderSummary[];
   unavailableOrder: boolean;
 }) {
   const [input, setInput] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [pending, setPending] = useState<{ turnId: string; action: 'chat' | 'confirm' } | null>(null);
-  const [restoredOrder, setRestoredOrder] = useState(initialOrder);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [draft, setDraft] = useState(initialDraft);
+  const [receipt, setReceipt] = useState(initialOrder);
+  const [savedOrders, setSavedOrders] = useState(recentOrders);
+  const [cartError, setCartError] = useState('');
+  const [cartOpen, setCartOpen] = useState(Boolean(initialDraft || initialOrder || unavailableOrder));
   const busy = useRef(false);
 
   function updateTurn(id: string, changes: Partial<Turn>) {
@@ -106,7 +75,7 @@ export default function StorefrontChat({
     if (!content || busy.current) return;
     busy.current = true;
     const id = crypto.randomUUID();
-    setPending({ turnId: id, action: 'chat' });
+    setPending({ action: 'chat', turnId: id });
     setInput('');
     setTurns((current) => [...current, { id, message: content }]);
 
@@ -124,6 +93,12 @@ export default function StorefrontChat({
       const response = await postStorefront<ChatResponse>('chat', {
         messages: [...history, { role: 'user', content }],
       });
+      if (response.draft) {
+        setDraft(response.draft);
+        setCartOpen(true);
+        setCartError('');
+        saveLocation(response.draft.id);
+      }
       updateTurn(id, { response });
     } catch (error) {
       updateTurn(id, { error: error instanceof Error ? error.message : 'The store could not respond.' });
@@ -133,22 +108,27 @@ export default function StorefrontChat({
     }
   }
 
-  async function confirm(turn: Turn) {
-    if (busy.current || !turn.response?.draft || turn.order) return;
+  async function changeCart(action: CartOperation) {
+    if (busy.current) return false;
     busy.current = true;
-    setPending({ turnId: turn.id, action: 'confirm' });
-    updateTurn(turn.id, { error: undefined });
+    setPending({ action: action.action });
+    setCartError('');
     try {
-      const { order } = await postStorefront<ConfirmResponse>('confirm', { draftId: turn.response.draft.id });
-      updateTurn(turn.id, { order });
-      setRestoredOrder(null);
-      const url = new URL(window.location.href);
-      url.searchParams.set('order', order.id);
-      window.history.replaceState(null, '', url);
+      if (action.action === 'confirm') {
+        const { order } = await postStorefront<{ order: StorefrontOrder }>('confirm', { draftId: action.draftId });
+        setDraft(null);
+        setReceipt(order);
+        setSavedOrders((current) => [order, ...current.filter(({ id }) => id !== order.id)].slice(0, 6));
+        saveLocation(null, order.id);
+      } else {
+        const { draft: nextDraft } = await postStorefront<{ draft: DraftPreview | null }>('cart', action);
+        setDraft(nextDraft);
+        saveLocation(nextDraft?.id ?? null);
+      }
+      return true;
     } catch (error) {
-      updateTurn(turn.id, {
-        error: error instanceof Error ? error.message : 'The order status is unknown. Please retry confirmation.',
-      });
+      setCartError(error instanceof Error ? error.message : 'The cart could not be updated. Please try again.');
+      return false;
     } finally {
       busy.current = false;
       setPending(null);
@@ -161,81 +141,93 @@ export default function StorefrontChat({
   }
 
   return (
-    <div className={styles.chat}>
-      {unavailableOrder && !turns.some((turn) => turn.order) && (
-        <p className={styles.error}>Order could not be found.</p>
-      )}
-      {restoredOrder && <Receipt order={restoredOrder} />}
-      <div role="log" aria-label="Store conversation">
-        {turns.map((turn) => {
-          const draft = turn.response?.draft;
-          const confirming = pending?.turnId === turn.id && pending.action === 'confirm';
-          return (
+    <div className={styles.workspace}>
+      <section className={styles.chat} aria-labelledby="storefront-chat-title">
+        <div className={styles.panelHeading}>
+          <MessageCircle size={20} aria-hidden="true" />
+          <h2 id="storefront-chat-title">Storefront chat</h2>
+        </div>
+        <div className={styles.conversation} role="log" aria-label="Store conversation">
+          {turns.length === 0 && (
+            <div className={styles.welcome}>
+              <p>Ask about stock, price, shipping, or returns.</p>
+              <button
+                type="button"
+                className={styles.example}
+                onClick={() => void send(example)}
+                disabled={pending !== null}
+              >
+                {example}
+              </button>
+            </div>
+          )}
+          {turns.map((turn) => (
             <article key={turn.id} className={styles.turn}>
               <p className={styles.message}>{turn.message}</p>
-              <Progress turn={turn} confirming={confirming} />
-              {pending?.turnId === turn.id && pending.action === 'chat' && (
-                <p className={styles.pending} role="status">
-                  Working on your request…
-                </p>
+              {pending?.action === 'chat' && pending.turnId === turn.id && (
+                <output className={styles.pending}>Working on your request…</output>
               )}
-              {turn.response && <p className={styles.answer}>{turn.response.answer}</p>}
-              {draft && !turn.order && (
-                <section className={styles.draft} aria-label="Order draft">
-                  <div>
-                    <h2>{confirming ? 'Saving your order…' : 'Review your order'}</h2>
-                    <p>
-                      {draft.quantity} × {draft.product} · {price(draft.totalCents, draft.currency)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.primary}
-                    onClick={() => void confirm(turn)}
-                    disabled={pending !== null}
-                  >
-                    Confirm Order
-                  </button>
-                </section>
+              {turn.response && (
+                <div className={styles.reply}>
+                  <p className={styles.answer}>{turn.response.answer}</p>
+                  {turn.response.steps.length > 0 && (
+                    <ol className={styles.progress} aria-label="Actions completed">
+                      {turn.response.steps.map((label) => (
+                        <li key={label}>
+                          <span aria-hidden="true">✓</span> {label}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {draft && turn.response.draft?.id === draft.id && (
+                    <a className={styles.cartJump} href="#storefront-cart" onClick={() => setCartOpen(true)}>
+                      Review cart
+                    </a>
+                  )}
+                </div>
               )}
-              {turn.order && <Receipt order={turn.order} />}
               {turn.error && (
                 <p className={styles.error} role="alert">
                   {turn.error}
                 </p>
               )}
             </article>
-          );
-        })}
-      </div>
-      <form className={styles.composer} onSubmit={submit}>
-        {!turns.length && (
-          <button
-            type="button"
-            className={styles.example}
-            onClick={() => void send(example)}
-            disabled={pending !== null}
-          >
-            {example}
-          </button>
-        )}
-        <label htmlFor="storefront-message" className="sr-only">
-          Message the storefront
-        </label>
-        <div className={styles.inputRow}>
-          <textarea
-            id="storefront-message"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="Ask about stock, store policy, or an order"
-            maxLength={maxMessageLength}
-            rows={2}
-          />
-          <button type="submit" className={styles.primary} disabled={pending !== null || !input.trim()}>
-            Send
-          </button>
+          ))}
         </div>
-      </form>
+        <form className={styles.composer} onSubmit={submit}>
+          <label htmlFor="storefront-message" className="sr-only">
+            Message the storefront
+          </label>
+          <div className={styles.inputRow}>
+            <textarea
+              id="storefront-message"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Ask a question or request an order"
+              maxLength={maxMessageLength}
+              rows={2}
+            />
+            <button type="submit" className={styles.primary} disabled={pending !== null || !input.trim()}>
+              Send <ArrowUp size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </form>
+      </section>
+      <StorefrontCart
+        draft={draft}
+        receipt={receipt}
+        savedOrders={savedOrders}
+        unavailableOrder={unavailableOrder && !receipt}
+        isOpen={cartOpen}
+        onToggle={() => setCartOpen((open) => !open)}
+        busy={pending !== null}
+        confirming={pending?.action === 'confirm'}
+        error={cartError}
+        onAdd={() => void changeCart({ action: 'add', quantity: 1 })}
+        onEdit={(draftId, quantity) => changeCart({ action: 'edit', draftId, quantity })}
+        onRemove={(draftId) => void changeCart({ action: 'remove', draftId })}
+        onConfirm={(draftId) => void changeCart({ action: 'confirm', draftId })}
+      />
     </div>
   );
 }
