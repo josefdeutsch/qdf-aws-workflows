@@ -10,24 +10,24 @@ QDF demonstrates **shopping in natural language**. A customer tells the storefro
 | --- | --- |
 | **Sign in and describe what you need.** “Do you have orange bike lights in stock?” | The assistant checks the catalog for current availability and price. The demo has one product, so the assistant helps the shopper decide whether that item and quantity fit their needs. |
 | **Ask a policy question before deciding.** “What’s your return policy?” | The assistant uses the store’s published shipping and returns rules to explain what to expect. |
-| **Ask for an order in your own words.** “Order two orange bike lights.” | The app checks stock and returns a draft with the product, quantity, and total. Inventory stays available while you review. |
-| **Change your mind before confirming.** “Draft a new order for one orange bike light.” | You can ask for a new draft with the revised quantity, choose which draft to confirm, or leave them unconfirmed. |
-| **Save the order.** Select **Confirm Order** on the draft you want. | The app rechecks stock and saves the order and inventory update together. You see the saved order ID and stock remaining. Retrying the same confirmation returns the existing order. |
-| **Look up the saved order.** “What’s the status of this order ID?” | The assistant looks up the record under your signed-in account. |
+| **Ask for an order in your own words.** “Order two orange bike lights.” | The app checks stock and puts the draft in the right-hand cart. You can also add the demo product directly from the cart. |
+| **Review or change the cart.** | The cart shows the item, quantity, and total. You can edit the quantity, remove the draft, or display the Japanese product name alongside the English label. Editing refreshes the quote and checks available stock. |
+| **Save the order.** Select **Confirm Order**. | The app rechecks stock, clears the cart, and saves the order and inventory update together. The receipt shows the order ID and stock remaining. Retrying confirmation returns the same saved order. |
+| **Find the receipt later.** | Open **Saved orders** or ask the assistant about an order ID. The app looks up orders under your signed-in account. |
 
 ```mermaid
 flowchart TD
     accTitle: Natural-language storefront customer journey
-    accDescr: The shopper signs in, checks stock and store policy, requests and reviews a draft, then revises it, leaves it unconfirmed, or approves it and receives a saved order ID.
+    accDescr: The shopper signs in, drafts an order through chat or the cart, reviews or changes it, then confirms and receives a saved order ID.
     SignIn["Sign in and describe what you need"] --> Explore["Ask about the product, stock, price, or store policy"]
     Explore --> Ask["Request an order in plain language"]
-    Ask --> Review["Review the item, quantity, and total"]
-    Review -->|Change your mind| Revise["Ask for a revised draft"]
+    Ask --> Review["Review the draft in the cart"]
+    Review -->|Change quantity| Revise["Recheck stock and refresh the quote"]
     Revise --> Review
-    Review -->|Walk away| Leave["Leave the draft unconfirmed"]
+    Review -->|Remove| Leave["Clear the draft"]
     Review -->|Approve| Confirm["Select Confirm Order"]
     Confirm --> Receipt["See the saved order ID and remaining stock"]
-    Receipt --> Lookup["Look up your order later"]
+    Receipt --> Lookup["Open Saved orders later"]
 
     classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
     classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
@@ -37,13 +37,13 @@ flowchart TD
     class Leave,Receipt,Lookup outcome
 ```
 
-The current storefront supports new drafts, confirmed saves, and order lookup. Editing, deleting, or cancelling a saved order would require new tools and server-side rules for ownership, order status, and inventory. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
+The cart controls apply to drafts. On mobile, **Show cart** opens the same controls. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
 
-[Sign in to the live demo](https://dlvuix2knnkqk.cloudfront.net/sign-in) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/storefront) · [See the release status](Progress.md)
+[Sign in to the live demo](https://dlvuix2knnkqk.cloudfront.net/sign-in) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/) · [See the release status](Progress.md)
 
-> **Live storefront status.** GPT OSS 120B runs through Bedrock Mantle in N. Virginia. Live verification saved one demo order for two orange bike lights and received its AppSync confirmation event. Demo orders carry no payment or fulfillment.
+> **Live storefront status.** The signed-in home opens the storefront with chat, cart, and saved receipts. GPT OSS 120B runs through Bedrock Mantle in N. Virginia. Demo orders carry no payment or fulfillment.
 
-The [personal task list](https://dlvuix2knnkqk.cloudfront.net) demonstrates creating, editing, and deleting saved records in the same app. You can also request a Japanese translation of a task title. A background worker saves the translated task and updates the browser when the job finishes.
+The personal task list demonstrates creating, editing, and deleting saved records in the same app. Its translation action uses a background worker to translate a task title and save the translated task. The cart uses the demo catalog’s Japanese product label. [Open Tasks](https://dlvuix2knnkqk.cloudfront.net/tasks)
 
 ## Framework components
 
@@ -159,11 +159,11 @@ Email registration uses Cognito managed login. Optional Google or Facebook sign-
 
 | Check | Status |
 | --- | --- |
-| Application | The main stack runs the ARM64 web image from application revision `761de39`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
-| Local tests | 115 unit tests passed across the web app and database. The production ARM64 image built successfully. |
-| Live access | CloudFront health, anonymous sign-in redirect, storefront API access controls, and sign-in for two dedicated accounts passed. |
-| Live Bedrock and order flow | Passed. The two-light draft cost $48. Confirmation saved one order and reduced stock from eight to six. Replaying confirmation kept the same receipt and stock. The other test account could not access the draft or receipt. A request for seven lights returned no draft. |
-| Event delivery and audit | AppSync delivered the matching `order.confirmed` event to the authenticated shopper. CloudWatch audit readback is pending `logs:FilterLogEvents` access to the web Lambda log group. |
+| Application | The main stack runs the ARM64 image for application revision `4bd4ce4`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
+| Local tests | The production ARM64 build, 121 unit tests, and desktop and mobile preview checks passed. |
+| Live access | Health, anonymous access checks, two independent sign-ins, both storefront URLs, and `/tasks` passed. |
+| Live cart | Chat and manual add, quantity edits, price refresh, draft recovery after reload, removal, Japanese product label, mobile disclosure, and account isolation passed. The existing receipt opened from Saved orders and the legacy URL. Live stock stayed at four during the cart checks. |
+| Checkout and event delivery | Prior Mantle acceptance saved a demo order and received its AppSync confirmation event. The cart release reused that receipt. CloudWatch audit readback is pending `logs:FilterLogEvents` on the web Lambda log group. |
 
 The repository’s harness runs read-only public checks when test credentials are absent. With the four `E2E_USER_A_EMAIL`, `E2E_USER_A_PASSWORD`, `E2E_USER_B_EMAIL`, and `E2E_USER_B_PASSWORD` variables set, it uses Playwright and Chromium to exercise the live flow and places one demo order. Use dedicated accounts. If a run fails after confirmation, check whether the order committed before retrying. [Verification harness](application/scripts/verify-live.py) · [Detailed rollout and test evidence](Progress.md)
 
