@@ -25,6 +25,7 @@ from deployment_config import (
     CLAUDE_OPUS_5_DESTINATIONS,
     CLAUDE_OPUS_5_MODEL_ID,
     CLAUDE_OPUS_5_PROFILE_ID,
+    GPT_OSS_120B_MANTLE_MODEL_ID,
     DeploymentConfig,
 )
 
@@ -304,7 +305,20 @@ class MainStack(Stack):
             web.add_environment("STOREFRONT_MODEL_ID", config.storefront_model_id)
             web.add_environment("EVENT_HTTP_ENDPOINT", event_http_endpoint)
             event_api.grant_publish(web)
-            if config.storefront_model_id == CLAUDE_OPUS_5_PROFILE_ID:
+            if config.storefront_model_id == GPT_OSS_120B_MANTLE_MODEL_ID:
+                web.add_to_role_policy(
+                    iam.PolicyStatement(
+                        actions=["bedrock-mantle:CreateInference"],
+                        resources=[
+                            f"arn:{self.partition}:bedrock-mantle:{self.region}:"
+                            f"{self.account}:project/default"
+                        ],
+                        conditions={"StringEquals": {
+                            "bedrock-mantle:Model": GPT_OSS_120B_MANTLE_MODEL_ID,
+                        }},
+                    )
+                )
+            elif config.storefront_model_id == CLAUDE_OPUS_5_PROFILE_ID:
                 bedrock_region = config.storefront_bedrock_region
                 assert bedrock_region is not None
                 web.add_environment("STOREFRONT_BEDROCK_REGION", bedrock_region)

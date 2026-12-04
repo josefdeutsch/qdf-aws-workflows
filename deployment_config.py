@@ -7,6 +7,7 @@ from pathlib import Path
 
 
 STOREFRONT_MODEL_ID = "openai.gpt-oss-120b-1:0"
+GPT_OSS_120B_MANTLE_MODEL_ID = "openai.gpt-oss-120b"
 NOVA_LITE_MODEL_ID = "amazon.nova-lite-v1:0"
 CLAUDE_OPUS_5_MODEL_ID = "anthropic.claude-opus-5"
 CLAUDE_OPUS_5_PROFILE_ID = f"eu.{CLAUDE_OPUS_5_MODEL_ID}"
@@ -56,7 +57,13 @@ class DeploymentConfig:
         for name in ("enable_waf", "foundation_only"):
             if type(getattr(self, name)) is not bool:
                 raise ValueError(f"{name} must be a JSON boolean")
-        if self.storefront_model_id not in (None, STOREFRONT_MODEL_ID, NOVA_LITE_MODEL_ID, CLAUDE_OPUS_5_PROFILE_ID):
+        if self.storefront_model_id not in (
+            None,
+            STOREFRONT_MODEL_ID,
+            GPT_OSS_120B_MANTLE_MODEL_ID,
+            NOVA_LITE_MODEL_ID,
+            CLAUDE_OPUS_5_PROFILE_ID,
+        ):
             raise ValueError("storefront_model_id must be a supported Bedrock model or profile")
         if self.storefront_model_id == CLAUDE_OPUS_5_PROFILE_ID:
             if self.storefront_bedrock_region != CLAUDE_OPUS_5_REGION:

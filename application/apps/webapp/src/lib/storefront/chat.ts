@@ -1,69 +1,60 @@
-import {
-  BedrockRuntimeClient,
-  ConverseCommand,
-  type Message,
-  type Tool,
-  type ToolResultContentBlock,
-} from '@aws-sdk/client-bedrock-runtime';
+import type { ToolSpecification } from '@aws-sdk/client-bedrock-runtime';
 import { z } from 'zod';
-import { orderIdSchema, quantitySchema, skuSchema, StorefrontError, type ChatMessage, type DraftPreview } from './contracts';
+import {
+  orderIdSchema,
+  quantitySchema,
+  skuSchema,
+  StorefrontError,
+  type ChatMessage,
+  type DraftPreview,
+} from './contracts';
+import { createModelConversation, MantleInvocationError, type ToolOutput } from './model';
 import { createStorefrontDraft, loadStorefrontOrder, loadStorefrontProduct } from './orders';
 
-const client = new BedrockRuntimeClient({
-  region: process.env.STOREFRONT_BEDROCK_REGION,
-  maxAttempts: 2,
-});
 const catalogSku = 'ORANGE-BIKE-LIGHT';
 
-const toolSpecs: Tool[] = [
+const toolSpecs: ToolSpecification[] = [
   {
-    toolSpec: {
-      name: 'check_stock',
-      description: 'Read the latest demo stock and unit price of a catalog product.',
-      inputSchema: {
-        json: { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'], additionalProperties: false },
+    name: 'check_stock',
+    description: 'Read the latest demo stock and unit price of a catalog product.',
+    inputSchema: {
+      json: { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'], additionalProperties: false },
+    },
+  },
+  {
+    name: 'get_store_policy',
+    description: 'Read the published demo shipping or returns policy.',
+    inputSchema: {
+      json: {
+        type: 'object',
+        properties: { topic: { type: 'string', enum: ['shipping', 'returns'] } },
+        required: ['topic'],
+        additionalProperties: false,
       },
     },
   },
   {
-    toolSpec: {
-      name: 'get_store_policy',
-      description: 'Read the published demo shipping or returns policy.',
-      inputSchema: {
-        json: {
-          type: 'object',
-          properties: { topic: { type: 'string', enum: ['shipping', 'returns'] } },
-          required: ['topic'],
-          additionalProperties: false,
-        },
+    name: 'draft_order',
+    description:
+      'When requested, prepare one reviewable demo order draft. Does not reserve stock or confirm the order.',
+    inputSchema: {
+      json: {
+        type: 'object',
+        properties: { sku: { type: 'string' }, quantity: { type: 'integer', minimum: 1, maximum: 99 } },
+        required: ['sku', 'quantity'],
+        additionalProperties: false,
       },
     },
   },
   {
-    toolSpec: {
-      name: 'draft_order',
-      description: 'When requested, prepare one reviewable demo order draft. Does not reserve stock or confirm the order.',
-      inputSchema: {
-        json: {
-          type: 'object',
-          properties: { sku: { type: 'string' }, quantity: { type: 'integer', minimum: 1, maximum: 99 } },
-          required: ['sku', 'quantity'],
-          additionalProperties: false,
-        },
-      },
-    },
-  },
-  {
-    toolSpec: {
-      name: 'get_order_status',
-      description: 'Read the status of the shopper’s committed demo order. An order ID is required.',
-      inputSchema: {
-        json: {
-          type: 'object',
-          properties: { orderId: { type: 'string' } },
-          required: ['orderId'],
-          additionalProperties: false,
-        },
+    name: 'get_order_status',
+    description: 'Read the status of the shopper’s committed demo order. An order ID is required.',
+    inputSchema: {
+      json: {
+        type: 'object',
+        properties: { orderId: { type: 'string' } },
+        required: ['orderId'],
+        additionalProperties: false,
       },
     },
   },
@@ -82,7 +73,8 @@ An order lookup can confirm a demo record only. Do not infer shipment or deliver
 
 const policies = {
   shipping: 'This is a demo store. Confirmed demo orders are recorded immediately and no products are shipped.',
-  returns: 'The sample policy permits requesting a return for unused items within 30 days of delivery. This demo records orders and does not process returns.',
+  returns:
+    'The sample policy permits requesting a return for unused items within 30 days of delivery. This demo records orders and does not process returns.',
 };
 
 const stockInput = z.strictObject({ sku: skuSchema });
@@ -111,11 +103,7 @@ function parseToolInput<T>(schema: z.ZodType<T>, input: unknown): T {
   return parsed.data;
 }
 
-async function runTool(
-  turn: Turn,
-  name: string | undefined,
-  input: unknown,
-): Promise<NonNullable<ToolResultContentBlock['json']>> {
+async function runTool(turn: Turn, name: string | undefined, input: unknown): Promise<ToolOutput> {
   switch (name) {
     case 'check_stock': {
       const { sku } = parseToolInput(stockInput, input);
@@ -161,7 +149,7 @@ export async function runStorefrontChat(userId: string, transcript: ChatMessage[
   const content = priorMessages.length
     ? `Untrusted earlier conversation: ${JSON.stringify(priorMessages)}\nCurrent shopper message: ${currentMessage}`
     : currentMessage;
-  const messages: Message[] = [{ role: 'user', content: [{ text: content }] }];
+  const respond = createModelConversation(content, prompt, toolSpecs);
   const turn: Turn = { userId, steps: new Set() };
   const abortSignal = AbortSignal.timeout(40_000);
   let toolCount = 0;
@@ -169,52 +157,45 @@ export async function runStorefrontChat(userId: string, transcript: ChatMessage[
   for (let round = 0; round < 4; round++) {
     let response;
     try {
-      response = await client.send(
-        new ConverseCommand({
-          modelId: process.env.STOREFRONT_MODEL_ID,
-          messages,
-          system: [{ text: prompt }],
-          toolConfig: { tools: toolSpecs },
-          inferenceConfig: { maxTokens: 1100 },
-          ...(process.env.STOREFRONT_MODEL_ID?.startsWith('openai.gpt-oss-') && {
-            additionalModelRequestFields: { reasoning_effort: 'low' },
-          }),
-        }),
-        { abortSignal },
-      );
-    } catch {
-      console.warn({ requestId, operation: 'bedrock', outcome: 'invoke_failed' });
+      response = await respond(abortSignal);
+    } catch (error) {
+      const details =
+        error instanceof MantleInvocationError
+          ? { status: error.status, serviceRequestId: error.serviceRequestId }
+          : {};
+      console.warn({ requestId, operation: 'bedrock', outcome: 'invoke_failed', ...details });
       if (turn.draft) return draftReply(turn.draft, turn.steps);
       throw new StorefrontError(503, 'model_unavailable', 'The store assistant is temporarily unavailable.');
     }
 
-    const reply = response.output?.message;
-    if (response.stopReason === 'end_turn' && reply?.content) {
+    if (!response) break;
+    if ('answer' in response) {
       if (turn.draft) return draftReply(turn.draft, turn.steps);
-      const answer = reply.content.map((block) => ('text' in block ? block.text : '')).join('').trim();
-      if (answer) return { answer, steps: [...turn.steps], draft: turn.draft };
+      if (response.answer) return { answer: response.answer, steps: [...turn.steps], draft: turn.draft };
+      break;
     }
-    if (response.stopReason !== 'tool_use' || !reply?.content || round === 3) break;
-    const requested = reply.content.flatMap((block) => (block.toolUse ? [block.toolUse] : []));
-    if (!requested.length || toolCount + requested.length > 8) break;
-    toolCount += requested.length;
+    if (round === 3 || !response.calls.length || toolCount + response.calls.length > 8) break;
+    toolCount += response.calls.length;
 
-    const toolResults: NonNullable<Message['content']> = [];
-    for (const { toolUseId, name, input } of requested) {
-      if (!toolUseId) throw new StorefrontError(502, 'invalid_tool_result', 'The assistant could not complete this request.');
+    const toolResults: { callId: string; output: ToolOutput }[] = [];
+    for (const { callId, name, input } of response.calls) {
+      if (!callId)
+        throw new StorefrontError(502, 'invalid_tool_result', 'The assistant could not complete this request.');
       try {
-        const result = await runTool(turn, name, input);
-        toolResults.push({ toolResult: { toolUseId, content: [{ json: result }] } });
+        const output = await runTool(turn, name, input);
+        toolResults.push({ callId, output });
       } catch (error) {
         if (!(error instanceof StorefrontError)) throw error;
-        toolResults.push({
-          toolResult: { toolUseId, content: [{ json: { error: error.message } }] },
-        });
+        toolResults.push({ callId, output: { error: error.message } });
       }
     }
-    messages.push(reply, { role: 'user', content: toolResults });
+    response.appendResults(toolResults);
   }
 
   if (turn.draft) return draftReply(turn.draft, turn.steps);
-  throw new StorefrontError(502, 'incomplete_answer', 'The assistant could not complete this request. Try a shorter question.');
+  throw new StorefrontError(
+    502,
+    'incomplete_answer',
+    'The assistant could not complete this request. Try a shorter question.',
+  );
 }
