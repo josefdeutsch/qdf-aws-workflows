@@ -21,7 +21,7 @@ This baseline describes the QDF CDK worktree and the local starter-kit applicati
 
 ## Target storefront agent
 
-Run the chat route in the existing Next.js web Lambda. Use Amazon Bedrock Runtime Converse with OpenAI gpt-oss-120b, model ID `openai.gpt-oss-120b-1:0`, in `us-east-1`. Limit inference access to the configured model through the web Lambda role. Bound history size, message size, tool rounds, and model output. Each turn reports only stages the server actually performed. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html) · [Converse API](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)
+The Next.js web Lambda runs the chat route using the Bedrock Mantle Responses API with GPT OSS 120B, model ID `openai.gpt-oss-120b`, in `us-east-1`. The Lambda execution role signs the request and limits inference access to that model. The route bounds history size, message size, tool rounds, and model output. Each turn reports only stages the server performed. [AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html) · [Responses API](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html)
 
 Both routes validate the Cognito server session and validate input with strict Zod schemas. The server takes ownership from the authenticated session on every call. Conversation text and prior browser-supplied assistant messages are untrusted input.
 
