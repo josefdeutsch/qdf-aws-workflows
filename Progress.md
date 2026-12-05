@@ -191,3 +191,11 @@ CloudFormation change set `qdf-checkout-e3152c6962e7` changed the web Lambda ima
 | Live isolation | The second account could open neither the receipt nor its direct checkout URL. Live browser verification made no application writes or external checkout requests. |
 
 [Open the live storefront](https://dlvuix2knnkqk.cloudfront.net/storefront)
+
+## Sign-in copy release, December 5, 2026
+
+Application revision `7ac7caa2c27a0b87cce1e903cff7f8bf8a25d250` updates the public sign-in heading to **Shop in natural language** and explains that the demo storefront uses AWS serverless architecture. The ARM64 build and all 128 unit tests passed. [Application revision](https://github.com/josefdeutsch/qdf-aws-workflows/commit/7ac7caa2c27a0b87cce1e903cff7f8bf8a25d250)
+
+CloudFormation change set `qdf-sign-in-b2d283f80bfa` updated the web Lambda image to `sha256:1ce941f4e56c988211c81b8b5da43000c4ca2ca0b83979c7b9cd5189461ee099`. `ServerlessWebappMainStack` and `ServerlessWebappEdgeStack` reported `UPDATE_COMPLETE` and matched the reviewed templates.
+
+Live Chromium checks verified the exact headline, description, and Cognito link at desktop and mobile widths. The mobile check followed the anonymous home-page redirect to `/sign-in`. CloudFront health, protected-page redirects, and anonymous storefront API denial passed. [Open the sign-in page](https://dlvuix2knnkqk.cloudfront.net/sign-in)

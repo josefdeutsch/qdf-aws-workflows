@@ -158,9 +158,9 @@ Email registration uses Cognito managed login. Optional Google or Facebook sign-
 
 | Check | Status |
 | --- | --- |
-| Application | The main stack runs the ARM64 image for application revision `ef73da0`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
+| Application | The main stack runs the ARM64 image for application revision `7ac7caa`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
 | Local tests | The ARM64 production build and all 128 unit tests passed. Browser fixtures covered the four order stages, the checkout draft, and deletion. Transaction tests covered restoring stock once and rolling back incomplete deletions. |
-| Live access | Health, anonymous access checks, two independent sign-ins, and both storefront URLs passed. Old `/tasks` links open the storefront. |
+| Live access | The revised sign-in page and Cognito link passed desktop and mobile checks. Health and anonymous access checks passed. Earlier releases verified two independent sign-ins, both storefront URLs, and the `/tasks` redirect. |
 | Live checkout and saved orders | The owner opened the unpaid checkout draft for an existing saved order, reloaded it, returned to the receipt, and canceled a deletion prompt. The second account could open neither the receipt nor the draft. The live test made no application writes. |
 | Prior cart and AppSync checks | Previous releases verified cart editing, translation, draft removal, and an AppSync `order.confirmed` event. CloudWatch audit readback for that acceptance run is pending `logs:FilterLogEvents` on the web Lambda log group. |
 
