@@ -12,13 +12,15 @@ QDF demonstrates **shopping in natural language**. A customer tells the storefro
 | **Ask a policy question before deciding.** “What’s your return policy?” | The assistant uses the store’s published shipping and returns rules to explain what to expect. |
 | **Ask for an order in chat.** “Order two orange bike lights.” | The app checks stock and puts the draft in the cart. |
 | **Review or change the cart.** | The cart shows the item, quantity, and total. You can edit the quantity, remove the draft, or display the Japanese product name alongside the English label. Editing refreshes the quote and checks available stock. |
-| **Save the order.** Select **Confirm Order**. | The app rechecks stock, clears the cart, and saves the order and inventory update together. The receipt shows the order ID and stock remaining. Retrying confirmation returns the same saved order. |
+| **Save the order.** Select **Confirm Order**. | The app rechecks stock, takes the ordered units out of inventory, and saves an unpaid demo order. The receipt shows the order ID and stock immediately after that order. Retrying confirmation returns the same saved order. |
+| **Review checkout.** Open a saved receipt and select **Checkout**. | The checkout draft shows the order ID, quantity, and total for review. The demo collects no payment and schedules no delivery. |
 | **Find the receipt later.** | Open **Saved orders** or ask the assistant about an order ID. The app looks up orders under your signed-in account. |
+| **Delete a saved order.** Open the receipt, select **Delete order**, and confirm. | The app removes the unpaid order and returns its items to stock in one operation. Select **Keep order** to return to the receipt. |
 
 ```mermaid
 flowchart TD
     accTitle: Natural-language storefront customer journey
-    accDescr: The shopper signs in, requests an item in chat, reviews or changes the draft in the cart, then confirms and receives a saved order ID.
+    accDescr: The shopper requests an item in chat, reviews the cart, confirms the unpaid order, and can open a checkout draft. From the saved receipt they can delete the order and return its items to stock.
     SignIn["Sign in and describe what you need"] --> Explore["Ask about the product, stock, price, or store policy"]
     Explore --> Ask["Request an order in chat"]
     Ask --> Review["Review the draft in the cart"]
@@ -26,18 +28,21 @@ flowchart TD
     Revise --> Review
     Review -->|Remove| Leave["Clear the draft"]
     Review -->|Approve| Confirm["Select Confirm Order"]
-    Confirm --> Receipt["See the saved order ID and remaining stock"]
-    Receipt --> Lookup["Open Saved orders later"]
+    Confirm --> Receipt["See the saved order ID and stock after the order"]
+    Receipt -->|Checkout| Checkout["Review the unpaid checkout draft"]
+    Checkout -->|Back to order| Receipt
+    Lookup["Open Saved orders later"] --> Receipt
+    Receipt -->|Confirm deletion| Restock["Delete the order and restore stock"]
 
     classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
     classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
     classDef outcome fill:#e6f5ee,stroke:#36775a,color:#143729,stroke-width:1.5px
-    class SignIn,Explore,Ask,Review,Revise interaction
+    class SignIn,Explore,Ask,Review,Revise,Checkout,Lookup interaction
     class Confirm service
-    class Leave,Receipt,Lookup outcome
+    class Leave,Receipt,Restock outcome
 ```
 
-The cart controls apply to drafts. On mobile, **Show cart** opens the same controls. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
+The progress bar follows **Ask in chat**, **Review cart**, **Confirm order**, and **Checkout draft**. On mobile, **Show cart** opens the same controls. Ask in chat about current catalog availability. The stock shown on a saved receipt reflects when that order was confirmed. The demo uses shared store policies. A deployment with customer-specific purchasing rules would need to supply and enforce those rules in its server tools.
 
 [Sign in to the live demo](https://dlvuix2knnkqk.cloudfront.net/sign-in) · [Open the storefront](https://dlvuix2knnkqk.cloudfront.net/) · [See the release status](Progress.md)
 
@@ -45,12 +50,12 @@ The cart controls apply to drafts. On mobile, **Show cart** opens the same contr
 
 ## Framework components
 
-The web Lambda serves the storefront and keeps chat, cart edits, and order confirmation in separate authenticated routes. A chat request prepares the draft. The shopper can review it in the cart before confirming the order and updating inventory.
+The web Lambda serves the storefront. Separate authenticated routes handle chat, cart changes, confirmation, and order deletion. Checkout displays the selected shopper's saved order for review.
 
 ```mermaid
 flowchart TD
     accTitle: Quick and Dirty Fix framework components
-    accDescr: CloudFront routes the browser to the Next.js Lambda. Cognito supplies the shopper's session. Bedrock interprets the chat request. The storefront prepares a draft, lets the shopper review it in the cart, and saves the order after confirmation.
+    accDescr: CloudFront routes the browser to the Next.js Lambda. Cognito supplies the shopper's session. The app uses Bedrock to interpret chat and prepare a draft. Confirmation saves the order and updates stock. Deleting a saved order restores stock.
     Browser["User browser"]
     CloudFront["Amazon CloudFront"]
     Cognito["Amazon Cognito<br/>Sign-in"]
@@ -59,6 +64,7 @@ flowchart TD
         Agent["Storefront agent<br/>Text chat, stock checks, and drafts"]
         Cart["Cart<br/>Review, edit, or remove drafts"]
         Confirm["Order confirmation"]
+        Orders["Saved orders<br/>Receipts, checkout drafts, and deletion"]
     end
 
     Bedrock["Amazon Bedrock Mantle<br/>GPT OSS 120B"]
@@ -76,17 +82,19 @@ flowchart TD
     Cart -->|Updates or removes draft| DB
     Cart -.->|Shopper confirms| Confirm
     Confirm -->|Saves order and updates stock together| DB
+    Confirm -->|Returns unpaid receipt| Orders
+    Orders <-->|Reads saved orders or deletes and restocks| DB
     Confirm -->|Publishes event after commit| Events
 
     classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
     classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
     classDef outcome fill:#e6f5ee,stroke:#36775a,color:#143729,stroke-width:1.5px
-    class Browser,Cognito,Cart interaction
+    class Browser,Cognito,Cart,Orders interaction
     class CloudFront,Agent,Confirm,Bedrock service
     class DB,Events outcome
 ```
 
-The browser receives the receipt from the confirmation route. The server publishes the order event after the database commit. [Architecture and stack boundaries](Architecture.md)
+The server publishes the confirmation event after the database commit. A confirmed deletion removes the order and restores stock in one transaction. [Architecture and stack boundaries](Architecture.md)
 
 ## Tech stack
 
@@ -96,7 +104,7 @@ The browser receives the receipt from the confirmation route. The server publish
 | Hosting and edge | AWS Lambda, Lambda Web Adapter, Amazon CloudFront, Lambda@Edge | Run the web app, serve it over HTTPS, and sign requests to the Lambda origin. The edge stack supports optional AWS WAF. |
 | Identity | Amazon Cognito, AWS Amplify | Handle managed sign-in and make the user session available to the web app. |
 | AI agent | Amazon Bedrock Mantle Responses API, GPT OSS 120B | Interpret chat and request structured calls to storefront tools. The application owns the tools, authorization, and order writes. |
-| Data | Amazon Aurora DSQL, Drizzle ORM | Store the catalog, drafts, orders, and inventory. Commit orders and stock changes together. |
+| Data | Amazon Aurora DSQL, Drizzle ORM | Store the catalog, drafts, orders, and inventory. Apply confirmation or deletion and its stock change together. |
 | Events | AWS AppSync Events | Publish confirmation events to the signed-in shopper's channel. |
 | Infrastructure and artifacts | Python AWS CDK, AWS CloudFormation, Amazon ECR, versioned Amazon S3 | Define the stacks and deploy pinned Lambda images and a versioned database migration package. |
 | Development and testing | pnpm, Vitest, Playwright, Docker Buildx | Install the workspace, run unit and browser checks, and build ARM64 Lambda images. |
@@ -150,11 +158,11 @@ Email registration uses Cognito managed login. Optional Google or Facebook sign-
 
 | Check | Status |
 | --- | --- |
-| Application | The main stack runs the ARM64 image for application revision `28cfc69`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
-| Local tests | The production ARM64 build and 121 unit tests passed. |
+| Application | The main stack runs the ARM64 image for application revision `ef73da0`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
+| Local tests | The ARM64 production build and all 128 unit tests passed. Browser fixtures covered the four order stages, the checkout draft, and deletion. Transaction tests covered restoring stock once and rolling back incomplete deletions. |
 | Live access | Health, anonymous access checks, two independent sign-ins, and both storefront URLs passed. Old `/tasks` links open the storefront. |
-| Live cart | Chat-created drafts, quantity edits, price refresh, draft recovery after reload, removal, the Japanese product label, mobile disclosure, and account isolation passed. The existing receipt opened from Saved orders and the legacy storefront URL. Stock stayed at four during testing. |
-| Checkout and event delivery | Prior Mantle acceptance saved a demo order and received its AppSync confirmation event. The cart release reused that receipt. CloudWatch audit readback is pending `logs:FilterLogEvents` on the web Lambda log group. |
+| Live checkout and saved orders | The owner opened the unpaid checkout draft for an existing saved order, reloaded it, returned to the receipt, and canceled a deletion prompt. The second account could open neither the receipt nor the draft. The live test made no application writes. |
+| Prior cart and AppSync checks | Previous releases verified cart editing, translation, draft removal, and an AppSync `order.confirmed` event. CloudWatch audit readback for that acceptance run is pending `logs:FilterLogEvents` on the web Lambda log group. |
 
 The repository’s harness runs read-only public checks when test credentials are absent. With the four `E2E_USER_A_EMAIL`, `E2E_USER_A_PASSWORD`, `E2E_USER_B_EMAIL`, and `E2E_USER_B_PASSWORD` variables set, it uses Playwright and Chromium to exercise the live flow and places one demo order. Use dedicated accounts. If a run fails after confirmation, check whether the order committed before retrying. [Verification harness](application/scripts/verify-live.py) · [Detailed rollout and test evidence](Progress.md)
 

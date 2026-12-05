@@ -175,3 +175,19 @@ Application revision `28cfc695e4a0bb549cdb89816b2aa7d4e2ced80e` is live. It remo
 CloudFormation change set `qdf-chat-only-f1cdec5e4a54` pinned web image `sha256:f566d3c4fd743707fbbc7edfc476dfe2f2884e40723d3ee256f262e5a8b530b9`. The reviewed template changed only the web image property. The ARM64 build and 121 unit tests passed, and both stacks reached `UPDATE_COMPLETE` with the reviewed templates.
 
 Live Chromium verification confirmed that `/` and `/storefront` show chat and a cart with no direct Add button or Tasks entry. The old `/tasks` URL redirected successfully. Chat created a one-light draft, editing repriced two lights to $48.00, the Japanese label toggled, and removal cleared the revised draft. The draft survived reload before removal, the second account could neither see nor edit it, and the existing saved receipt remained available to its owner. The mobile cart opened and collapsed. The test blocked checkout and stock stayed at four. Chat, edit, and remove requests were `6e601882-8052-4b33-88ba-47a6b7094af0`, `fa116b94-7831-4304-a3de-a9383e7af7d9`, and `99922235-41f7-48eb-87ab-557054c84c99`. [Open the live storefront](https://dlvuix2knnkqk.cloudfront.net/storefront)
+
+## Checkout draft and saved-order deletion, December 5, 2026
+
+Application revision `ef73da04a787c8c86c70ddeb894cec5c38187589` adds four visible stages from chat through the checkout draft. Confirmation saves an unpaid demo order and adjusts stock. Checkout opens the saved order for review and displays its ID, items, and total. The shopper can explicitly delete an unpaid saved order, which restores its items to stock in the same transaction. The receipt labels its historical quantity **Stock after order**. [Application revision](https://github.com/josefdeutsch/qdf-aws-workflows/commit/ef73da04a787c8c86c70ddeb894cec5c38187589)
+
+CloudFormation change set `qdf-checkout-e3152c6962e7` changed the web Lambda image to `sha256:b818c1353642579ed506c8aa8bc7a0916f803b61c61b35c0e4160bb6d13fd604`. `ServerlessWebappMainStack` and `ServerlessWebappEdgeStack` both reported `UPDATE_COMPLETE` and matched the reviewed templates. The rollout required only the web image update.
+
+| Check | Result |
+| --- | --- |
+| Production build and unit tests | The ARM64 build and all 128 tests passed. Tests covered owner-scoped deletion, transaction rollback, and restoring stock once on repeated deletion. |
+| Local Chromium | Desktop and mobile fixtures passed the order stages, checkout draft and reload, canceling deletion, and confirming deletion. |
+| Live access | CloudFront health, protected-page redirects, anonymous API denial, and two dedicated Cognito sign-ins passed. |
+| Live receipt and checkout | The owner opened the existing demo receipt from both storefront URLs. Checkout showed the unpaid draft with no payment fields, and reload restored it. Returning to the receipt showed historical stock of six. Keep order canceled the deletion prompt and preserved the receipt. |
+| Live isolation | The second account could open neither the receipt nor its direct checkout URL. Live browser verification made no application writes or external checkout requests. |
+
+[Open the live storefront](https://dlvuix2knnkqk.cloudfront.net/storefront)
