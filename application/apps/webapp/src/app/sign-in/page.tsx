@@ -26,9 +26,11 @@ export default function SignInPage() {
           <section className={styles.intro} aria-labelledby="qdf-headline">
             <p className={styles.motto}>Fast, minimum effective.</p>
             <h1 id="qdf-headline" className={styles.headline}>
-              See AWS serverless architecture in action.
+              Shop in natural language
             </h1>
-            <p className={styles.description}>Ask about stock and prepare a demo order in the QDF storefront.</p>
+            <p className={styles.description}>
+              Ask about stock and prepare a demo order in the QDF storefront, built with AWS serverless architecture.
+            </p>
 
             {/* Cognito sign-in requires a full-page OAuth redirect. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
