@@ -132,7 +132,6 @@ export default function StorefrontCart({
   busy,
   confirming,
   error,
-  onAdd,
   onEdit,
   onRemove,
   onConfirm,
@@ -146,7 +145,6 @@ export default function StorefrontCart({
   busy: boolean;
   confirming: boolean;
   error: string;
-  onAdd: () => void;
   onEdit: (draftId: string, quantity: number) => Promise<boolean>;
   onRemove: (draftId: string) => void;
   onConfirm: (draftId: string) => void;
@@ -201,12 +199,7 @@ export default function StorefrontCart({
             <p className={styles.cartHint}>Demo order · No payment required</p>
           </div>
         ) : (
-          <div className={styles.emptyCart}>
-            <p>Your cart is empty.</p>
-            <button type="button" className={styles.secondary} onClick={onAdd} disabled={busy}>
-              Add orange bike light
-            </button>
-          </div>
+          <p className={styles.cartHint}>Your cart is empty.</p>
         )}
         {error && (
           <p className={styles.error} role="alert">

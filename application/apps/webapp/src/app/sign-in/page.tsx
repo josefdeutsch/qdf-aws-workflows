@@ -28,9 +28,7 @@ export default function SignInPage() {
             <h1 id="qdf-headline" className={styles.headline}>
               See AWS serverless architecture in action.
             </h1>
-            <p className={styles.description}>
-              Try the QDF demo to see tasks, background jobs, and real-time updates in action.
-            </p>
+            <p className={styles.description}>Ask about stock and prepare a demo order in the QDF storefront.</p>
 
             {/* Cognito sign-in requires a full-page OAuth redirect. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

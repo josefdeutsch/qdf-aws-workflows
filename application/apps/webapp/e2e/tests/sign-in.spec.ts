@@ -26,9 +26,14 @@ test('E03: repeat sign-in for User A is idempotent', async ({ browser }) => {
 
     await expect(page.getByRole('link', { name: 'Quick & Dirty Fix', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign Out' })).toBeVisible();
-    await page.getByRole('link', { name: 'Tasks', exact: true }).click();
-    await expect(page).toHaveURL(/\/tasks$/);
-    await expect(page.getByRole('heading', { name: /Pending Tasks \(\d+\)/ })).toBeVisible();
+    await expect(page).toHaveURL('/');
+    const composer = page.getByRole('textbox', { name: 'Message the storefront' });
+    await expect(composer).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Tasks', exact: true })).toHaveCount(0);
+
+    await page.goto('/tasks');
+    await expect(page).toHaveURL('/');
+    await expect(composer).toBeVisible();
   } finally {
     await context.close();
   }

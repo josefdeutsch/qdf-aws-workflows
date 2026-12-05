@@ -28,7 +28,7 @@ export default async function StorefrontPage({
 
   return (
     <div className={styles.page}>
-      <Header currentPage="storefront" />
+      <Header />
       <main className={styles.shell}>
         <header className={styles.heading}>
           <Image src={mark} alt="" width={42} height={42} unoptimized />

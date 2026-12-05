@@ -14,7 +14,7 @@ import styles from './storefront.module.css';
 
 type ChatResponse = { answer: string; steps: string[]; draft?: DraftPreview };
 type Turn = { id: string; message: string; response?: ChatResponse; error?: string };
-type CartOperation = CartAction | { action: 'confirm'; draftId: string };
+type CartOperation = Exclude<CartAction, { action: 'add' }> | { action: 'confirm'; draftId: string };
 type Pending = { action: 'chat'; turnId: string } | { action: CartOperation['action'] };
 
 const example = 'Order two orange bike lights';
@@ -223,7 +223,6 @@ export default function StorefrontChat({
         busy={pending !== null}
         confirming={pending?.action === 'confirm'}
         error={cartError}
-        onAdd={() => void changeCart({ action: 'add', quantity: 1 })}
         onEdit={(draftId, quantity) => changeCart({ action: 'edit', draftId, quantity })}
         onRemove={(draftId) => void changeCart({ action: 'remove', draftId })}
         onConfirm={(draftId) => void changeCart({ action: 'confirm', draftId })}

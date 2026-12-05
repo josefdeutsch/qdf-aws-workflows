@@ -313,15 +313,9 @@
 
 .cartContents,
 .cartItem,
-.emptyCart,
 .savedOrders {
   display: grid;
   gap: 0.8rem;
-}
-
-.emptyCart {
-  justify-items: start;
-  color: var(--muted);
 }
 
 .cartItem {
