@@ -221,7 +221,7 @@ def authenticated_checks(users, expected_starting_stock, executable):
             receipt = page_a.get_by_role("region", name="Order receipt")
             receipt.get_by_role("heading", name="Order saved", exact=True).wait_for()
             receipt.get_by_text(identifier, exact=True).wait_for()
-            stock_label = receipt.locator("dt").filter(has_text=re.compile(r"^Stock remaining$"))
+            stock_label = receipt.locator("dt").filter(has_text=re.compile(r"^Stock after order$"))
             require(stock_label.locator("xpath=following-sibling::dd[1]").text_content() == str(left),
                     "The rendered receipt did not show the committed stock count.")
             print(f"PASS Browser confirmation returned order {identifier} and {left} remaining in stock.")

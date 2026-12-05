@@ -3,6 +3,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   confirmStorefrontOrder,
+  deleteStorefrontOrder,
   listStorefrontOrders,
   loadStorefrontDraft,
   loadStorefrontOrder,
@@ -44,6 +45,7 @@ const dialect = new PgDialect();
 let committed: { stock: number; orders: Map<string, Order>; drafts: Map<string, Draft>; version: number };
 let conflictsRemaining: number;
 let failInsert: boolean;
+let productAvailable: boolean;
 
 function project(row: object, fields: Record<string, unknown> | undefined) {
   return fields ? Object.fromEntries(Object.entries(row).filter(([field]) => field in fields)) : row;
@@ -64,7 +66,9 @@ function select(
           const [id, userId] = query.params;
           const tableName = getTableName(table);
           if (tableName === 'StorefrontProduct') {
-            return id === product.sku ? [{ name: product.product, unitPriceCents: 3200, currency: 'USD', stock }] : [];
+            return productAvailable && id === product.sku
+              ? [{ name: product.product, unitPriceCents: 3200, currency: 'USD', stock }]
+              : [];
           }
           if (
             tableName === 'StorefrontDraft' &&
@@ -80,16 +84,8 @@ function select(
           expect(getTableName(table)).toBe('StorefrontOrder');
           expect(dialect.sqlToQuery(timestamp).sql).toContain('"confirmedAt" desc');
           expect(dialect.sqlToQuery(tiebreaker).sql).toContain('"id" desc');
-          return {
-            limit: async (count: number) => {
-              expect(count).toBe(6);
-              const [userId] = dialect.sqlToQuery(where).params;
-              return [...orders.values()]
-                .filter((row) => row.userId === userId)
-                .slice(0, count)
-                .map((row) => project(row, fields));
-            },
-          };
+          const [userId] = dialect.sqlToQuery(where).params;
+          return [...orders.values()].filter((row) => row.userId === userId).map((row) => project(row, fields));
         },
       }),
     }),
@@ -101,6 +97,7 @@ beforeEach(() => {
   committed = { stock: 1, orders: new Map(), drafts: new Map(initialDrafts), version: 0 };
   conflictsRemaining = 0;
   failInsert = false;
+  productAvailable = true;
   database.select.mockImplementation((fields) => select(committed.orders, committed.drafts, committed.stock, fields));
   database.transaction.mockImplementation(async (run) => {
     const orders = new Map(committed.orders);
@@ -112,11 +109,14 @@ beforeEach(() => {
       select: (fields?: Record<string, unknown>) => select(orders, drafts, stock, fields),
       delete: (table: Parameters<typeof getTableName>[0]) => ({
         where: async (where: SQL) => {
-          if (getTableName(table) !== 'StorefrontDraft') throw new Error('Only a draft should be deleted.');
+          const tableName = getTableName(table);
+          if (tableName !== 'StorefrontDraft' && tableName !== 'StorefrontOrder')
+            throw new Error('Unexpected delete table.');
+          const rows = tableName === 'StorefrontDraft' ? drafts : orders;
           const [id, userId] = dialect.sqlToQuery(where).params;
-          const existing = drafts.get(String(id));
+          const existing = rows.get(String(id));
           if (existing && existing.userId === userId) {
-            drafts.delete(String(id));
+            rows.delete(String(id));
             changed = true;
             return { rowCount: 1 };
           }
@@ -128,17 +128,20 @@ beforeEach(() => {
           where: (where: SQL) => ({
             returning: async () => {
               const filter = dialect.sqlToQuery(where);
-              const [quantity] = dialect.sqlToQuery(change).params;
+              const stockUpdate = dialect.sqlToQuery(change);
+              const [quantity] = stockUpdate.params;
+              const restoring = stockUpdate.sql.includes(' + ');
+              if (filter.params[0] !== product.sku || (restoring && filter.params.length !== 1)) {
+                throw new Error('The stock update must guard the same SKU.');
+              }
               if (
-                filter.params.length !== 2 ||
-                filter.params[0] !== product.sku ||
-                filter.params[1] !== quantity ||
-                !filter.sql.includes('"stock" >= $2')
+                !restoring &&
+                (filter.params.length !== 2 || filter.params[1] !== quantity || !filter.sql.includes('"stock" >= $2'))
               ) {
                 throw new Error('The stock update must guard the same quantity and SKU.');
               }
-              if (stock < Number(quantity)) return [];
-              stock -= Number(quantity);
+              if (!productAvailable || (!restoring && stock < Number(quantity))) return [];
+              stock += restoring ? Number(quantity) : -Number(quantity);
               changed = true;
               return [{ stock }];
             },
@@ -275,4 +278,56 @@ it('uses owner-scoped queries for drafts and saved receipts', async () => {
   expect(await loadStorefrontOrder('owner', secondId)).toBeNull();
   expect(await loadStorefrontOrder('owner', 'invalid')).toBeNull();
   expect(await loadStorefrontOrder('owner', firstId)).toMatchObject({ id: firstId, stockRemaining: 0 });
+});
+
+it('deletes only an owned order and restores its quantity to current stock once', async () => {
+  await confirmStorefrontOrder('owner', firstId);
+  const missing = { status: 404, code: 'order_not_found', message: 'This saved order was not found.' };
+  await expect(deleteStorefrontOrder('other-owner', firstId)).rejects.toMatchObject(missing);
+  await expect(deleteStorefrontOrder('owner', secondId)).rejects.toMatchObject(missing);
+  expect(committed.stock).toBe(0);
+
+  conflictsRemaining = 1;
+  const attempts = await Promise.allSettled([
+    deleteStorefrontOrder('owner', firstId),
+    deleteStorefrontOrder('owner', firstId),
+  ]);
+  expect(attempts.filter(({ status }) => status === 'fulfilled')).toEqual([
+    { status: 'fulfilled', value: { orderId: firstId, stockAvailable: 1 } },
+  ]);
+  expect(attempts.find(({ status }) => status === 'rejected')).toMatchObject({ reason: missing });
+  expect(committed.stock).toBe(1);
+  expect(await loadStorefrontOrder('owner', firstId)).toBeNull();
+  await expect(confirmStorefrontOrder('owner', firstId)).rejects.toMatchObject({ code: 'draft_not_found' });
+});
+
+it('also removes a legacy order draft so confirmation replay cannot recreate the order', async () => {
+  committed.stock = 4;
+  committed.orders.set(firstId, { ...initialDrafts.get(firstId)!, quantity: 2, stockRemaining: 0 });
+  expect(await deleteStorefrontOrder('owner', firstId)).toEqual({ orderId: firstId, stockAvailable: 6 });
+  expect(committed.drafts.has(firstId)).toBe(false);
+  await expect(confirmStorefrontOrder('owner', firstId)).rejects.toMatchObject({ code: 'draft_not_found' });
+  expect(committed.stock).toBe(6);
+});
+
+it('rolls back both deletions when the product cannot be restocked', async () => {
+  const order = { ...initialDrafts.get(firstId)!, stockRemaining: 0 };
+  committed.orders.set(firstId, order);
+  productAvailable = false;
+
+  await expect(deleteStorefrontOrder('owner', firstId)).rejects.toMatchObject({ code: 'product_not_found' });
+  expect(committed.orders.get(firstId)).toEqual(order);
+  expect(committed.drafts.has(firstId)).toBe(true);
+  expect(committed.stock).toBe(1);
+});
+
+it('lists all saved orders for the authenticated owner', async () => {
+  for (let index = 0; index < 8; index++) {
+    const id = `c53cb64f-3b38-465e-9217-${String(index).padStart(12, '0')}`;
+    committed.orders.set(id, { ...initialDrafts.get(firstId)!, id, stockRemaining: 0 });
+  }
+  committed.orders.set(secondId, { ...initialDrafts.get(secondId)!, stockRemaining: 0 });
+
+  expect(await listStorefrontOrders('owner')).toHaveLength(8);
+  expect(await listStorefrontOrders('other-owner')).toHaveLength(1);
 });

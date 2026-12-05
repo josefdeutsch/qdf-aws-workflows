@@ -7,6 +7,7 @@ import {
   type CartAction,
   type DraftPreview,
   type StorefrontOrder,
+  type StorefrontOrderDeletion,
   type StorefrontOrderSummary,
 } from './contracts';
 
@@ -62,8 +63,7 @@ export async function listStorefrontOrders(userId: string): Promise<StorefrontOr
     .select(orderSummaryFields)
     .from(storefrontOrders)
     .where(eq(storefrontOrders.userId, userId))
-    .orderBy(desc(storefrontOrders.confirmedAt), desc(storefrontOrders.id))
-    .limit(6);
+    .orderBy(desc(storefrontOrders.confirmedAt), desc(storefrontOrders.id));
 }
 
 export async function loadStorefrontDraft(userId: string, draftId: string): Promise<DraftPreview | null> {
@@ -192,5 +192,41 @@ export function confirmStorefrontOrder(
         return { order, created: true };
       }),
     'The order could not be confirmed yet. Try again.',
+  );
+}
+
+export function deleteStorefrontOrder(userId: string, orderId: string): Promise<StorefrontOrderDeletion> {
+  return retryStorefrontConflict(
+    () =>
+      db.transaction(async (tx) => {
+        const filter = ownedOrder(userId, orderId);
+        const [order] = await tx
+          .select({ sku: storefrontOrders.sku, quantity: storefrontOrders.quantity })
+          .from(storefrontOrders)
+          .where(filter)
+          .limit(1);
+        if (!order) throw new StorefrontError(404, 'order_not_found', 'This saved order was not found.');
+
+        const { rowCount } = await tx.delete(storefrontOrders).where(filter);
+        if (rowCount !== 1) throw new StorefrontError(404, 'order_not_found', 'This saved order was not found.');
+
+        // Older confirmations kept their draft. Removing it prevents replay from recreating the order.
+        await tx.delete(storefrontDrafts).where(ownedDraft(userId, orderId));
+
+        const [restocked] = await tx
+          .update(storefrontProducts)
+          .set({ stock: sql`${storefrontProducts.stock} + ${order.quantity}` })
+          .where(eq(storefrontProducts.sku, order.sku))
+          .returning({ stock: storefrontProducts.stock });
+        if (!restocked)
+          throw new StorefrontError(
+            409,
+            'product_not_found',
+            'This order could not be deleted because its product was not found.',
+          );
+
+        return { orderId, stockAvailable: restocked.stock };
+      }),
+    'The order could not be deleted yet. Try again.',
   );
 }

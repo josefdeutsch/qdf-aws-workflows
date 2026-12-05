@@ -34,7 +34,7 @@ async function readJson(request: Request) {
 
 export async function storefrontRequest<T extends object>(
   request: Request,
-  operation: 'chat' | 'cart' | 'confirm',
+  operation: 'chat' | 'cart' | 'confirm' | 'delete_order',
   run: (body: unknown, userId: string, requestId: string) => Promise<T>,
 ) {
   const requestId = randomUUID();

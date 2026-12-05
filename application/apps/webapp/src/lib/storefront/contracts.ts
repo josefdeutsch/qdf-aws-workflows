@@ -29,6 +29,7 @@ export const chatSchema = z
   );
 
 export const confirmSchema = z.strictObject({ draftId: orderIdSchema });
+export const deleteOrderSchema = z.strictObject({ orderId: orderIdSchema });
 export const cartSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('add'), quantity: quantitySchema }),
   z.strictObject({ action: z.literal('edit'), draftId: orderIdSchema, quantity: quantitySchema }),
@@ -48,6 +49,7 @@ export type StorefrontOrderSummary = {
 
 export type DraftPreview = StorefrontOrderSummary & { sku?: string };
 export type StorefrontOrder = StorefrontOrderSummary & { stockRemaining: number };
+export type StorefrontOrderDeletion = { orderId: string; stockAvailable: number };
 
 export class StorefrontError extends Error {
   constructor(

@@ -1,17 +1,24 @@
 import type { tryGetAuthSession } from '@/lib/auth';
 import type { runStorefrontChat } from '@/lib/storefront/chat';
-import type { confirmStorefrontOrder, createStorefrontDraft, mutateStorefrontDraft } from '@/lib/storefront/orders';
+import type {
+  confirmStorefrontOrder,
+  createStorefrontDraft,
+  deleteStorefrontOrder,
+  mutateStorefrontDraft,
+} from '@/lib/storefront/orders';
 import type { sendEvent } from '@repo/event-utils/send-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as cart } from './cart/route';
 import { POST as chat } from './chat/route';
 import { POST as confirm } from './confirm/route';
+import { POST as removeOrder } from './orders/delete/route';
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<typeof tryGetAuthSession>(),
   runChat: vi.fn<typeof runStorefrontChat>(),
   confirmOrder: vi.fn<typeof confirmStorefrontOrder>(),
   createDraft: vi.fn<typeof createStorefrontDraft>(),
+  removeOrder: vi.fn<typeof deleteStorefrontOrder>(),
   mutateDraft: vi.fn<typeof mutateStorefrontDraft>(),
   publish: vi.fn<typeof sendEvent>(),
 }));
@@ -20,6 +27,7 @@ vi.mock('@/lib/storefront/chat', () => ({ runStorefrontChat: mocks.runChat }));
 vi.mock('@/lib/storefront/orders', () => ({
   confirmStorefrontOrder: mocks.confirmOrder,
   createStorefrontDraft: mocks.createDraft,
+  deleteStorefrontOrder: mocks.removeOrder,
   mutateStorefrontDraft: mocks.mutateDraft,
 }));
 vi.mock('@repo/event-utils/send-event', () => ({ sendEvent: mocks.publish }));
@@ -70,6 +78,7 @@ describe('storefront request boundaries', () => {
       await confirm(request({ draftId })),
       await cart(request({ action: 'add', quantity: 1 })),
       await cart(request({ action: 'remove', draftId })),
+      await removeOrder(request({ orderId: order.id })),
     ]) {
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ error: expect.any(String), requestId: expect.any(String) });
@@ -77,13 +86,16 @@ describe('storefront request boundaries', () => {
     expect(mocks.runChat).not.toHaveBeenCalled();
     expect(mocks.confirmOrder).not.toHaveBeenCalled();
     expect(mocks.createDraft).not.toHaveBeenCalled();
+    expect(mocks.removeOrder).not.toHaveBeenCalled();
     expect(mocks.mutateDraft).not.toHaveBeenCalled();
   });
 
   it('uses the canonical application origin instead of the Lambda request URL', async () => {
     expect((await confirm(request({ draftId }, 'https://function-origin.example'))).status).toBe(403);
     expect((await cart(request({ action: 'remove', draftId }, 'https://function-origin.example'))).status).toBe(403);
+    expect((await removeOrder(request({ orderId: order.id }, 'https://function-origin.example'))).status).toBe(403);
     expect(mocks.confirmOrder).not.toHaveBeenCalled();
+    expect(mocks.removeOrder).not.toHaveBeenCalled();
     expect(mocks.mutateDraft).not.toHaveBeenCalled();
     mocks.runChat.mockResolvedValue({
       answer: 'There are eight available.',
@@ -155,6 +167,37 @@ describe('storefront cart', () => {
     expect(mocks.createDraft).toHaveBeenCalledWith('authenticated-user', sku, 1);
     expect(mocks.mutateDraft).toHaveBeenNthCalledWith(1, 'authenticated-user', edit);
     expect(mocks.mutateDraft).toHaveBeenNthCalledWith(2, 'authenticated-user', remove);
+    expect(mocks.confirmOrder).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('saved order deletion', () => {
+  it('accepts only a valid order ID and rejects client-supplied ownership or stock fields', async () => {
+    const invalidRequests = [
+      {},
+      { orderId: 'invalid' },
+      { draftId },
+      { orderId: order.id, userId: 'foreign-user' },
+      { orderId: order.id, quantity: 1 },
+      { orderId: order.id, stockAvailable: 100 },
+    ];
+    for (const body of invalidRequests) expect((await removeOrder(request(body))).status).toBe(400);
+    expect(mocks.removeOrder).not.toHaveBeenCalled();
+    expect(mocks.confirmOrder).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
+  });
+
+  it('uses the session owner and returns the restored stock from the deletion', async () => {
+    const deletion = { orderId: order.id, stockAvailable: 8 };
+    mocks.removeOrder.mockResolvedValueOnce(deletion);
+
+    const response = await removeOrder(request({ orderId: order.id }));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toMatchObject({ ...deletion, requestId: expect.any(String) });
+    expect(mocks.removeOrder).toHaveBeenCalledExactlyOnceWith('authenticated-user', order.id);
     expect(mocks.confirmOrder).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
   });

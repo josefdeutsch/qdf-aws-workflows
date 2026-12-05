@@ -1,6 +1,15 @@
 'use client';
 
-import { ChevronDown, Languages, PackageCheck, Pencil, ShoppingCart, Trash2 } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  CreditCard,
+  Languages,
+  PackageCheck,
+  Pencil,
+  ShoppingCart,
+  Trash2,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { DraftPreview, StorefrontOrder, StorefrontOrderSummary } from '@/lib/storefront/contracts';
@@ -14,21 +23,122 @@ function price(cents: number, currency: string) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
 }
 
-function Receipt({ order }: { order: StorefrontOrder }) {
+function CheckoutDraft({ order, onBack }: { order: StorefrontOrder; onBack: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => heading.current?.focus(), []);
+
+  return (
+    <section className={styles.checkoutDraft} aria-label="Checkout draft">
+      <div className={styles.receiptHeading}>
+        <h3 ref={heading} tabIndex={-1}>
+          <CreditCard size={18} aria-hidden="true" /> Checkout draft
+        </h3>
+        <span className={styles.draftBadge}>Unpaid</span>
+      </div>
+      <p>
+        {order.quantity} × {order.product}
+      </p>
+      <dl>
+        <dt>Order ID</dt>
+        <dd className={styles.orderId}>{order.id}</dd>
+        <dt>Payment</dt>
+        <dd>Demo only</dd>
+        <dt>Total</dt>
+        <dd>
+          <strong>{price(order.totalCents, order.currency)}</strong>
+        </dd>
+      </dl>
+      <p className={styles.cartHint}>
+        This draft is for review. The demo does not collect payment or schedule delivery.
+      </p>
+      <button type="button" className={styles.secondary} onClick={onBack}>
+        Back to order
+      </button>
+    </section>
+  );
+}
+
+function SavedOrder({
+  order,
+  checkoutOpen,
+  onCheckout,
+  busy,
+  deleting,
+  onDelete,
+}: {
+  order: StorefrontOrder;
+  checkoutOpen: boolean;
+  onCheckout: (open: boolean) => void;
+  busy: boolean;
+  deleting: boolean;
+  onDelete: (orderId: string) => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const keepOrder = useRef<HTMLButtonElement>(null);
+  const deleteOrder = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmDelete) keepOrder.current?.focus();
+  }, [confirmDelete]);
+
+  if (checkoutOpen) return <CheckoutDraft order={order} onBack={() => onCheckout(false)} />;
+
   return (
     <section className={styles.receipt} aria-label="Order receipt">
-      <h3>
-        <PackageCheck size={18} aria-hidden="true" /> Order saved
-      </h3>
+      <div className={styles.receiptHeading}>
+        <h3>
+          <PackageCheck size={18} aria-hidden="true" /> Order saved
+        </h3>
+        <span className={styles.draftBadge}>Unpaid</span>
+      </div>
       <p>
         {order.quantity} × {order.product} · {price(order.totalCents, order.currency)}
       </p>
       <dl>
         <dt>Order ID</dt>
         <dd className={styles.orderId}>{order.id}</dd>
-        <dt>Stock remaining</dt>
+        <dt>Stock after order</dt>
         <dd>{order.stockRemaining}</dd>
       </dl>
+      {confirmDelete ? (
+        <div className={styles.deletePrompt}>
+          <h4>Delete this saved order?</h4>
+          <p>Deleting returns its items to stock and removes the receipt.</p>
+          <div className={styles.itemActions}>
+            <button
+              ref={keepOrder}
+              type="button"
+              className={styles.secondary}
+              disabled={deleting}
+              onClick={() => {
+                setConfirmDelete(false);
+                requestAnimationFrame(() => deleteOrder.current?.focus());
+              }}
+            >
+              Keep order
+            </button>
+            <button type="button" className={styles.danger} disabled={busy} onClick={() => onDelete(order.id)}>
+              {deleting ? 'Deleting…' : 'Delete order'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.itemActions}>
+          <button type="button" className={styles.primary} onClick={() => onCheckout(true)} disabled={busy}>
+            Checkout <ArrowRight size={16} aria-hidden="true" />
+          </button>
+          <button
+            ref={deleteOrder}
+            type="button"
+            className={styles.removeOrder}
+            disabled={busy}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 size={15} aria-hidden="true" /> Delete order
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -131,10 +241,15 @@ export default function StorefrontCart({
   onToggle,
   busy,
   confirming,
+  deleting,
+  checkoutOpen,
   error,
+  notice,
   onEdit,
   onRemove,
   onConfirm,
+  onCheckout,
+  onDelete,
 }: {
   draft: DraftPreview | null;
   receipt: StorefrontOrder | null;
@@ -144,10 +259,15 @@ export default function StorefrontCart({
   onToggle: () => void;
   busy: boolean;
   confirming: boolean;
+  deleting: boolean;
+  checkoutOpen: boolean;
   error: string;
+  notice: string;
   onEdit: (draftId: string, quantity: number) => Promise<boolean>;
   onRemove: (draftId: string) => void;
   onConfirm: (draftId: string) => void;
+  onCheckout: (open: boolean) => void;
+  onDelete: (orderId: string) => void;
 }) {
   const [editingDraft, setEditingDraft] = useState<string | null>(null);
   const otherOrders = savedOrders.filter(({ id }) => id !== receipt?.id);
@@ -196,7 +316,7 @@ export default function StorefrontCart({
             >
               {confirming ? 'Saving order…' : 'Confirm Order'}
             </button>
-            <p className={styles.cartHint}>Demo order · No payment required</p>
+            <p className={styles.cartHint}>Confirm to save your order before checkout.</p>
           </div>
         ) : (
           <p className={styles.cartHint}>Your cart is empty.</p>
@@ -208,8 +328,19 @@ export default function StorefrontCart({
         )}
         <section className={styles.savedOrders} aria-labelledby="storefront-saved-orders-title">
           <h3 id="storefront-saved-orders-title">Saved orders</h3>
+          {notice && <output className={styles.notice}>{notice}</output>}
           {unavailableOrder && <p className={styles.error}>Order could not be found.</p>}
-          {receipt && <Receipt order={receipt} />}
+          {receipt && (
+            <SavedOrder
+              key={receipt.id}
+              order={receipt}
+              checkoutOpen={checkoutOpen}
+              onCheckout={onCheckout}
+              busy={busy}
+              deleting={deleting}
+              onDelete={onDelete}
+            />
+          )}
           {savedOrders.length === 0 && !receipt && !unavailableOrder && (
             <p className={styles.cartHint}>Confirmed orders will appear here.</p>
           )}
@@ -222,6 +353,10 @@ export default function StorefrontCart({
                       pathname: '/',
                       query: { order: order.id, ...(draft ? { draft: draft.id } : {}) },
                       hash: 'storefront-cart',
+                    }}
+                    aria-disabled={busy || undefined}
+                    onClick={(event) => {
+                      if (busy) event.preventDefault();
                     }}
                   >
                     <span>

@@ -82,7 +82,7 @@ it('uses the authenticated owner, returns the server draft, and strips reasoning
   mocks.send.mockResolvedValueOnce(textReply('Your order has been confirmed.'));
   const result = await runStorefrontChat(userId, [...transcript], 'request');
   expect(result).toEqual({
-    answer: 'Your draft is ready to review. Select Confirm Order to place the demo order.',
+    answer: 'I checked stock and prepared an order draft in your cart.',
     steps: ['Checked stock', 'Prepared order draft'],
     draft,
   });
@@ -93,6 +93,19 @@ it('returns only the final text block for regular replies', async () => {
   mocks.send.mockResolvedValueOnce(textReply('Ask about stock or store policy.'));
   const result = await runStorefrontChat(userId, [...transcript], 'request');
   expect(result).toMatchObject({ answer: 'Ask about stock or store policy.', steps: [] });
+});
+
+it('tells the model that a saved receipt has historical stock and unpaid status', async () => {
+  mocks.loadOrder.mockResolvedValueOnce({ ...draft, stockRemaining: 3 });
+  mocks.send.mockResolvedValueOnce(toolReply('get_order_status', { orderId: draft.id }));
+  mocks.send.mockResolvedValueOnce(textReply('The saved demo order is unpaid.'));
+
+  const result = await runStorefrontChat(userId, [{ role: 'user', content: `Check order ${draft.id}.` }], 'request');
+
+  const response = mocks.send.mock.calls[1][0].input.messages?.at(-1)?.content?.[0]?.toolResult?.content?.[0]?.json;
+  expect(response).toEqual({ ...draft, found: true, status: 'confirmed', payment: 'unpaid', stockAfterOrder: 3 });
+  expect(result.steps).toEqual(['Checked order status']);
+  expect(mocks.loadOrder).toHaveBeenCalledWith(userId, draft.id);
 });
 
 it('rejects unexpected arguments and excludes confirmation from the model tool list', async () => {
@@ -139,7 +152,7 @@ it('signs Mantle requests and replays the authenticated draft tool result withou
   const result = await runStorefrontChat(userId, [...transcript], 'request');
 
   expect(result).toMatchObject({
-    answer: 'Your draft is ready to review. Select Confirm Order to place the demo order.',
+    answer: 'I checked stock and prepared an order draft in your cart.',
     draft,
   });
   expect(mocks.createDraft).toHaveBeenCalledWith(userId, 'ORANGE-BIKE-LIGHT', 1);

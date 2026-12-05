@@ -12,19 +12,20 @@ export const dynamic = 'force-dynamic';
 export default async function StorefrontPage({
   searchParams,
 }: {
-  searchParams: Promise<{ draft?: string | string[]; order?: string | string[] }>;
+  searchParams: Promise<{ checkout?: string | string[]; draft?: string | string[]; order?: string | string[] }>;
 }) {
   if (!process.env.STOREFRONT_MODEL_ID) notFound();
 
   const session = await tryGetAuthSession();
   if (!session) redirect('/sign-in');
 
-  const { draft, order } = await searchParams;
+  const { checkout, draft, order } = await searchParams;
   const [cartDraft, receipt, recentOrders] = await Promise.all([
     typeof draft === 'string' ? loadStorefrontDraft(session.userId, draft) : null,
     typeof order === 'string' ? loadStorefrontOrder(session.userId, order) : null,
     listStorefrontOrders(session.userId),
   ]);
+  const initialCheckout = receipt !== null && checkout === '1';
 
   return (
     <div className={styles.page}>
@@ -35,9 +36,10 @@ export default async function StorefrontPage({
           <h1>Storefront</h1>
         </header>
         <StorefrontChat
-          key={`${cartDraft?.id ?? ''}:${receipt?.id ?? ''}:${order !== undefined}`}
+          key={`${cartDraft?.id ?? ''}:${receipt?.id ?? ''}:${order !== undefined}:${initialCheckout}`}
           initialDraft={cartDraft}
           initialOrder={receipt}
+          initialCheckout={initialCheckout}
           recentOrders={recentOrders}
           unavailableOrder={order !== undefined && receipt === null}
         />
