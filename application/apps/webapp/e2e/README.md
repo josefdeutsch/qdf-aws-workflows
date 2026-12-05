@@ -1,6 +1,6 @@
 # Playwright E2E tests
 
-This suite validates the deployed webapp through CloudFront, Cognito Managed Login, Aurora DSQL, and AppSync Events. It never starts a local Next.js server.
+This suite checks health, sign-in, and sign-out on the deployed storefront through CloudFront and Cognito Managed Login. It runs against the deployed URL.
 
 ## Prerequisites
 
@@ -40,23 +40,18 @@ pnpm exec playwright show-report
 
 ## Scenarios
 
-Each row is one test file. `E04` covers the full Todo lifecycle (create → edit → toggle status → delete) as a single scenario; `.kiro/specs/v3-release-prep/08-deploy-verification.md` labels the four state transitions inside it as `E04`–`E07` for traceability.
-
 | Scenario                                                    | Spec IDs | File                             |
 | ----------------------------------------------------------- | -------- | -------------------------------- |
 | Health endpoint returns HTTP 200 and plaintext `ok`         | E01      | `tests/health.spec.ts`           |
 | Unauthenticated `/` redirects to `/sign-in`                 | E02      | `tests/unauth-redirect.spec.ts`  |
 | Sign-in via Cognito Managed Login (idempotent on repeat)    | E03      | `tests/sign-in.spec.ts`          |
-| Todo lifecycle (create / edit / toggle status / delete)     | E04–E07  | `tests/todo-lifecycle.spec.ts`   |
-| Async translation delivered via AppSync Events (no reload)  | E08      | `tests/translate.spec.ts`        |
 | Sign-out invalidates access on the current and new contexts | E09      | `tests/sign-out.spec.ts`         |
-| Tenant isolation between two users                          | E10      | `tests/tenant-isolation.spec.ts` |
+
+Use the storefront acceptance harness to verify drafts, checkout, inventory, and account isolation. With both dedicated test accounts configured, the harness places a demo order. [Storefront acceptance harness](../../../scripts/verify-live.py)
 
 ## Known brittleness
 
 - Cognito Managed Login DOM selectors are not a public AWS contract and may need updating.
-- E08 waits for the AppSync subscription before requesting translation; asynchronous delivery can still take time.
-- Todo deletion uses Playwright's native-dialog handler for the browser `confirm()` prompt.
 
 ## CI readiness
 

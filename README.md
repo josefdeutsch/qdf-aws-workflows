@@ -10,7 +10,7 @@ QDF demonstrates **shopping in natural language**. A customer tells the storefro
 | --- | --- |
 | **Sign in and describe what you need.** “Do you have orange bike lights in stock?” | The assistant checks the catalog for current availability and price. The demo has one product, so the assistant helps the shopper decide whether that item and quantity fit their needs. |
 | **Ask a policy question before deciding.** “What’s your return policy?” | The assistant uses the store’s published shipping and returns rules to explain what to expect. |
-| **Ask for an order in your own words.** “Order two orange bike lights.” | The app checks stock and puts the draft in the right-hand cart. You can also add the demo product directly from the cart. |
+| **Ask for an order in chat.** “Order two orange bike lights.” | The app checks stock and puts the draft in the cart. |
 | **Review or change the cart.** | The cart shows the item, quantity, and total. You can edit the quantity, remove the draft, or display the Japanese product name alongside the English label. Editing refreshes the quote and checks available stock. |
 | **Save the order.** Select **Confirm Order**. | The app rechecks stock, clears the cart, and saves the order and inventory update together. The receipt shows the order ID and stock remaining. Retrying confirmation returns the same saved order. |
 | **Find the receipt later.** | Open **Saved orders** or ask the assistant about an order ID. The app looks up orders under your signed-in account. |
@@ -18,9 +18,9 @@ QDF demonstrates **shopping in natural language**. A customer tells the storefro
 ```mermaid
 flowchart TD
     accTitle: Natural-language storefront customer journey
-    accDescr: The shopper signs in, drafts an order through chat or the cart, reviews or changes it, then confirms and receives a saved order ID.
+    accDescr: The shopper signs in, requests an item in chat, reviews or changes the draft in the cart, then confirms and receives a saved order ID.
     SignIn["Sign in and describe what you need"] --> Explore["Ask about the product, stock, price, or store policy"]
-    Explore --> Ask["Request an order in plain language"]
+    Explore --> Ask["Request an order in chat"]
     Ask --> Review["Review the draft in the cart"]
     Review -->|Change quantity| Revise["Recheck stock and refresh the quote"]
     Revise --> Review
@@ -43,30 +43,26 @@ The cart controls apply to drafts. On mobile, **Show cart** opens the same contr
 
 > **Live storefront status.** The signed-in home opens the storefront with chat, cart, and saved receipts. GPT OSS 120B runs through Bedrock Mantle in N. Virginia. Demo orders carry no payment or fulfillment.
 
-The personal task list demonstrates creating, editing, and deleting saved records in the same app. Its translation action uses a background worker to translate a task title and save the translated task. The cart uses the demo catalog’s Japanese product label. [Open Tasks](https://dlvuix2knnkqk.cloudfront.net/tasks)
-
 ## Framework components
 
-Both workflows run in the same web Lambda. The task list sends translation work to a second Lambda. The storefront keeps the AI chat and order confirmation in separate server routes, so the shopper can review the draft before inventory changes.
+The web Lambda serves the storefront and keeps chat, cart edits, and order confirmation in separate authenticated routes. A chat request prepares the draft. The shopper can review it in the cart before confirming the order and updating inventory.
 
 ```mermaid
 flowchart TD
     accTitle: Quick and Dirty Fix framework components
-    accDescr: CloudFront routes the browser to the Next.js Lambda. Cognito supplies the user session. Tasks use a translation worker and AppSync, while the storefront uses Bedrock to prepare a draft and saves the order after shopper confirmation.
+    accDescr: CloudFront routes the browser to the Next.js Lambda. Cognito supplies the shopper's session. Bedrock interprets the chat request. The storefront prepares a draft, lets the shopper review it in the cart, and saves the order after confirmation.
     Browser["User browser"]
     CloudFront["Amazon CloudFront"]
     Cognito["Amazon Cognito<br/>Sign-in"]
 
     subgraph Web["AWS Lambda · Next.js and TypeScript"]
-        Tasks["Task list"]
         Agent["Storefront agent<br/>Text chat, stock checks, and drafts"]
+        Cart["Cart<br/>Review, edit, or remove drafts"]
         Confirm["Order confirmation"]
     end
 
     Bedrock["Amazon Bedrock Mantle<br/>GPT OSS 120B"]
-    DB[("Aurora DSQL<br/>Tasks, drafts, orders, and inventory")]
-    Worker["Background Lambda"]
-    Translate["Amazon Translate"]
+    DB[("Aurora DSQL<br/>Catalog, drafts, orders, and inventory")]
     Events["AWS AppSync Events"]
 
     Browser -->|HTTPS| CloudFront
@@ -74,39 +70,34 @@ flowchart TD
     Cognito -.->|User session| Web
     CloudFront -->|Signed origin request| Web
 
-    Tasks -->|Reads and saves tasks| DB
-    Tasks -->|Queues translation| Worker
-    Worker --> Translate
-    Worker -->|Saves translated task| DB
-    Worker -->|Publishes job completion| Events
-    Events -->|Refreshes task list| Browser
-
     Agent <-->|Interprets chat and selects tools| Bedrock
     Agent -->|Checks stock and saves draft| DB
-    Agent -.->|Shopper reviews and confirms| Confirm
+    Agent -->|Returns draft for review| Cart
+    Cart -->|Updates or removes draft| DB
+    Cart -.->|Shopper confirms| Confirm
     Confirm -->|Saves order and updates stock together| DB
     Confirm -->|Publishes event after commit| Events
 
     classDef interaction fill:#e8f1ff,stroke:#3766a0,color:#132744,stroke-width:1.5px
     classDef service fill:#f0edff,stroke:#6553a3,color:#282047,stroke-width:1.5px
     classDef outcome fill:#e6f5ee,stroke:#36775a,color:#143729,stroke-width:1.5px
-    class Browser,Cognito,Tasks interaction
-    class CloudFront,Agent,Confirm,Bedrock,Worker,Translate service
+    class Browser,Cognito,Cart interaction
+    class CloudFront,Agent,Confirm,Bedrock service
     class DB,Events outcome
 ```
 
-The dashed arrow from the storefront agent to order confirmation represents the shopper’s action. The browser receives the order receipt directly from the confirmation route, while the server publishes the order event after the database commit. [Architecture and stack boundaries](Architecture.md)
+The browser receives the receipt from the confirmation route. The server publishes the order event after the database commit. [Architecture and stack boundaries](Architecture.md)
 
 ## Tech stack
 
 | Layer | Technology | Role in QDF |
 | --- | --- | --- |
-| Web app | Next.js, React, TypeScript, Node.js 24 | Render both demos and run authenticated server routes and actions. |
+| Web app | Next.js, React, TypeScript, Node.js 24 | Render the storefront and run authenticated server routes. |
 | Hosting and edge | AWS Lambda, Lambda Web Adapter, Amazon CloudFront, Lambda@Edge | Run the web app, serve it over HTTPS, and sign requests to the Lambda origin. The edge stack supports optional AWS WAF. |
 | Identity | Amazon Cognito, AWS Amplify | Handle managed sign-in and make the user session available to the web app. |
 | AI agent | Amazon Bedrock Mantle Responses API, GPT OSS 120B | Interpret chat and request structured calls to storefront tools. The application owns the tools, authorization, and order writes. |
-| Data | Amazon Aurora DSQL, Drizzle ORM | Store tasks, drafts, orders, and inventory. Commit orders and stock changes together. |
-| Jobs and events | AWS Lambda, Amazon Translate, Amazon EventBridge Scheduler, AWS AppSync Events | Run translation and scheduled jobs, and publish updates after actions complete. |
+| Data | Amazon Aurora DSQL, Drizzle ORM | Store the catalog, drafts, orders, and inventory. Commit orders and stock changes together. |
+| Events | AWS AppSync Events | Publish confirmation events to the signed-in shopper's channel. |
 | Infrastructure and artifacts | Python AWS CDK, AWS CloudFormation, Amazon ECR, versioned Amazon S3 | Define the stacks and deploy pinned Lambda images and a versioned database migration package. |
 | Development and testing | pnpm, Vitest, Playwright, Docker Buildx | Install the workspace, run unit and browser checks, and build ARM64 Lambda images. |
 
@@ -132,7 +123,7 @@ cp apps/webapp/.env.local.example apps/webapp/.env.local
 pnpm --filter @repo/webapp dev
 ```
 
-Open [localhost:3010](http://localhost:3010). Configure Cognito, the DSQL endpoint, and the AWS Region from the development stack. Keep `AMPLIFY_APP_ORIGIN` set to `http://localhost:3010` and register the local callbacks on the Cognito app client. The event endpoint and worker ARN enable the background task flow. To enable storefront chat in development, also set `STOREFRONT_MODEL_ID` and use AWS credentials with Bedrock invocation access in a Region where the model has usable quota. Keep local credentials and configuration out of Git. [Environment template](application/apps/webapp/.env.local.example) · [Database development and migrations](application/packages/db/README.md)
+Open [localhost:3010](http://localhost:3010). Configure Cognito, the DSQL endpoint, and the AWS Region from the development stack. Keep `AMPLIFY_APP_ORIGIN` set to `http://localhost:3010` and register the local callbacks on the Cognito app client. Set the event endpoint for confirmation notifications. To enable storefront chat in development, set `STOREFRONT_MODEL_ID` and use AWS credentials with Bedrock invocation access in a Region where the model has usable quota. Keep local credentials and configuration out of Git. [Environment template](application/apps/webapp/.env.local.example) · [Database development and migrations](application/packages/db/README.md)
 
 ## Deploy to AWS
 
@@ -159,10 +150,10 @@ Email registration uses Cognito managed login. Optional Google or Facebook sign-
 
 | Check | Status |
 | --- | --- |
-| Application | The main stack runs the ARM64 image for application revision `4bd4ce4`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
-| Local tests | The production ARM64 build, 121 unit tests, and desktop and mobile preview checks passed. |
-| Live access | Health, anonymous access checks, two independent sign-ins, both storefront URLs, and `/tasks` passed. |
-| Live cart | Chat and manual add, quantity edits, price refresh, draft recovery after reload, removal, Japanese product label, mobile disclosure, and account isolation passed. The existing receipt opened from Saved orders and the legacy URL. Live stock stayed at four during the cart checks. |
+| Application | The main stack runs the ARM64 image for application revision `28cfc69`. Both CloudFormation stacks reported `UPDATE_COMPLETE`. |
+| Local tests | The production ARM64 build and 121 unit tests passed. |
+| Live access | Health, anonymous access checks, two independent sign-ins, and both storefront URLs passed. Old `/tasks` links open the storefront. |
+| Live cart | Chat-created drafts, quantity edits, price refresh, draft recovery after reload, removal, the Japanese product label, mobile disclosure, and account isolation passed. The existing receipt opened from Saved orders and the legacy storefront URL. Stock stayed at four during testing. |
 | Checkout and event delivery | Prior Mantle acceptance saved a demo order and received its AppSync confirmation event. The cart release reused that receipt. CloudWatch audit readback is pending `logs:FilterLogEvents` on the web Lambda log group. |
 
 The repository’s harness runs read-only public checks when test credentials are absent. With the four `E2E_USER_A_EMAIL`, `E2E_USER_A_PASSWORD`, `E2E_USER_B_EMAIL`, and `E2E_USER_B_PASSWORD` variables set, it uses Playwright and Chromium to exercise the live flow and places one demo order. Use dedicated accounts. If a run fails after confirmation, check whether the order committed before retrying. [Verification harness](application/scripts/verify-live.py) · [Detailed rollout and test evidence](Progress.md)
@@ -171,8 +162,8 @@ The repository’s harness runs read-only public checks when test credentials ar
 
 | Path | Contents |
 | --- | --- |
-| [application/apps/webapp](application/apps/webapp) | Next.js UI, Cognito integration, task actions, and storefront routes |
-| [application/apps/async-job](application/apps/async-job) | Lambda worker and translation jobs |
+| [application/apps/webapp](application/apps/webapp) | Next.js storefront, Cognito integration, and authenticated routes |
+| [application/apps/async-job](application/apps/async-job) | Retained background worker and job handlers from the starter kit |
 | [application/packages/db](application/packages/db) | Drizzle schema, Aurora DSQL client, and migrations |
 | [application/packages/event-utils](application/packages/event-utils) | AppSync event publishing |
 | [application/scripts](application/scripts) | Release packaging, publishing, and live verification |
